@@ -112,22 +112,49 @@ medved-infra       # при появлении общей deployment infrastruct
 - Node.js + TypeScript.
 - NestJS с `FastifyAdapter`.
 - Modular monolith: один deployable API, разделённый на бизнес-модули.
-- Слои `presentation → application → domain`; `infrastructure` реализует внутренние порты.
-- Application/domain не импортируют Drizzle и не выполняют запросы к БД напрямую.
+- Feature-first структура на основе Nest modules, controllers, providers и dependency injection.
+- Controller ограничен HTTP concerns, validation, mapping и делегированием.
+- Injectable service/provider реализует business operations и orchestration.
+- При появлении persistence repository скрывает Drizzle от controller и business service.
 
 ```text
-Presentation → Application → Domain → Repository/port interface
-                                           ↑
-                              Infrastructure implementation
+Nest module
+  ├── controller → service/provider
+  ├── models/policies       # только при появлении реальной логики
+  └── persistence
+        └── repository → Drizzle
 ```
 
-Repository — persistence boundary, а не обязательный generic CRUD wrapper для каждой таблицы. Интерфейс отражает потребности use case или aggregate.
+Repository — persistence boundary, а не обязательный generic CRUD wrapper для каждой таблицы. Он добавляется вместе с реальной persistence-задачей и отражает потребности бизнес-операций.
+
+Конкретный способ repository DI — class, abstract class или interface с runtime token — выбирается при реализации первого repository. Placeholder interfaces и tokens заранее не создаются.
 
 Commands и queries разделяются логически. Полноценный CQRS framework на старте не используется.
 
 ---
 
-## 7. Модули и domain model
+## 7. Nest-модули и domain model
+
+### Accepted — [ADR-0005](docs/adr/0005-nest-native-module-architecture.md)
+
+Приложение организуется по бизнес-capabilities, а не по глобальным техническим слоям:
+
+```text
+src/modules/patients/
+├── patients.module.ts
+├── patients.controller.ts
+├── patients.service.ts
+├── schemas/
+├── models/
+└── persistence/       # появляется только вместе с реальной БД
+```
+
+- Простому модулю достаточно module/controller/service; пустые слои не создаются.
+- Models, policies и отдельные use-case providers извлекаются при появлении поведения, которое неуместно держать в одном service.
+- Модуль экспортирует только provider/facade, составляющий его публичный API.
+- Другие модули не импортируют внутренние файлы модуля.
+- Межмодульное взаимодействие идёт через экспортируемые providers/facades или явные events.
+- Global modules и `forwardRef()` не используются для маскировки неясных границ или циклических зависимостей.
 
 ### Provisional
 
@@ -147,8 +174,6 @@ Audit
 ```
 
 Это не утверждённая карта Nest-модулей. Особенно требуют проектирования ownership и границы `Documents`, `Laboratory`, `Normalization` и `Reference Ranges`.
-
-Модули не импортируют внутреннюю реализацию друг друга. Взаимодействие идёт через публичные application interfaces или явные domain/application events.
 
 ### Deferred
 
@@ -526,9 +551,11 @@ Lifecycle/delete/export проектируются после получения
 | Frontend | SvelteKit + TypeScript | **Accepted** |
 | Backend | NestJS + Fastify + TypeScript | **Accepted** |
 | Backend architecture | Modular monolith | **Accepted** |
+| Module organization | Nest-native feature modules | **Accepted** |
 | Module boundaries | Capability list требует уточнения | **Provisional** |
 | Persistence | PostgreSQL + Drizzle + Drizzle Kit | **Accepted** |
-| Persistence boundary | Repository/ports; no Drizzle in application/domain | **Accepted** |
+| Persistence boundary | Repository provider; no Drizzle in controllers/business services | **Accepted** |
+| Repository DI token | Выбирается с первым repository | **Provisional** |
 | Multi-tenancy | Organization + Membership + tenant ownership | **Accepted** |
 | Active organization | Механизм не выбран | **Provisional** |
 | HTTP API | REST + `/api/v1` + OpenAPI | **Accepted** |
@@ -570,7 +597,7 @@ Lifecycle/delete/export проектируются после получения
 
 ## 22. Следующие темы
 
-1. Границы Nest-модулей и структура `medved-back`.
+1. Границы конкретных Nest-модулей и первый feature module.
 2. Domain model первого vertical slice.
 3. Database schema и tenant constraints.
 4. Testing strategy.
