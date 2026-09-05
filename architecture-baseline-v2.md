@@ -1,0 +1,584 @@
+# Архитектурный baseline проекта Medved
+
+> Статус: **канонический межрепозиторный baseline**.
+>
+> Актуализирован: 2026-09-03.
+>
+> Причины и альтернативы значимых решений хранятся в [ADR](docs/adr/).
+
+---
+
+## 1. Статусы решений
+
+| Статус | Значение |
+|---|---|
+| **Accepted** | Решение принято и обязательно для реализации. Изменяется после обсуждения и через ADR. |
+| **Provisional** | Направление выбрано, но детали или границы ещё не спроектированы. |
+| **Deferred** | Решение намеренно не принимается сейчас; компонент не входит в обязательный стек. |
+| **Required before production** | Обязательный release gate до работы с реальными пользовательскими или медицинскими данными. |
+
+---
+
+## 2. Контекст и принципы
+
+### Accepted
+
+- MVP — организатор медицинских данных для частного врача.
+- Продукт хранит документы и показатели, распознаёт и нормализует данные, показывает историю и динамику, поддерживает пользовательские диапазоны и формирует отчёты.
+- MVP не ставит диагнозы и не формирует лечебные рекомендации.
+- Первый реалистичный размер команды — 1–2 разработчика.
+- Даже частный врач работает внутри `Organization`, чтобы сохранить путь к модели клиники.
+- Production-инфраструктура и первичные базы персональных данных размещаются в РФ.
+- На staging и в разработке используются только synthetic/test data.
+
+Основной принцип: строить корректные границы с первого дня, но не добавлять инфраструктуру без конкретной потребности. Tenant isolation, runtime validation, идемпотентность и безопасность не нарушаются ради быстрого CRUD.
+
+---
+
+## 3. Общая архитектура
+
+### Accepted
+
+```text
+Browser
+   ├──── HTTPS ────► SvelteKit web
+   ├──── HTTPS ────► NestJS + Fastify API
+   │                       ├──── PostgreSQL
+   │                       ├──── S3-compatible storage
+   │                       └──── RabbitMQ ────► Python worker
+   │                              ◄──── result/error ─────┘
+   └──── pre-signed upload ────► S3 quarantine
+```
+
+- SvelteKit отвечает за UI и SSR, но не владеет бизнес-логикой.
+- NestJS — основной business backend и modular monolith.
+- Python worker — отдельный service boundary технической обработки документов.
+- PostgreSQL владеет основной бизнес-моделью.
+- S3 хранит исходные файлы и крупные технические артефакты.
+- RabbitMQ переносит команды и уведомления, но не файлы и не крупный OCR payload.
+
+### Provisional
+
+Владелец OIDC flow, Keycloak tokens и server-side session пока не выбран. Схема не утверждает, что BFF находится в SvelteKit или Nest.
+
+---
+
+## 4. Репозитории
+
+### Accepted — [ADR-0001](docs/adr/0001-polyrepo.md)
+
+Используется polyrepo:
+
+```text
+medved-front
+medved-back
+medved-docproc     # при начале Python pipeline
+medved-infra       # при появлении общей deployment infrastructure
+```
+
+Причина — осознанная изоляция компонентов, независимая история и возможность разделить ownership. Независимый deployment сам по себе не является уникальным преимуществом polyrepo.
+
+Цена решения:
+
+- cross-repository изменения нельзя сделать одним атомарным commit;
+- OpenAPI и RabbitMQ contracts требуют версий и compatibility checks;
+- локальная инфраструктура должна иметь одного явного владельца;
+- порядок выпуска связанных изменений должен быть документирован.
+
+Каждый runtime repository имеет собственные CI/CD pipeline, Docker image и release lifecycle. Shared-contracts repository на старте не создаётся.
+
+### Provisional
+
+Механизм доставки OpenAPI schema во frontend — registry artifact, package или иной versioned artifact — выбирается до первой межрепозиторной генерации клиента.
+
+---
+
+## 5. Frontend
+
+### Accepted
+
+- SvelteKit + TypeScript.
+- Generated TypeScript API client из versioned OpenAPI contract.
+- Permissions/capabilities используются для UX, но frontend не является security boundary.
+- Frontend не дублирует resource-policy бизнес-логику.
+- Ручное дублирование backend DTO и принятие решений по тексту ошибки запрещены.
+
+---
+
+## 6. Основной backend
+
+### Accepted
+
+- Node.js + TypeScript.
+- NestJS с `FastifyAdapter`.
+- Modular monolith: один deployable API, разделённый на бизнес-модули.
+- Слои `presentation → application → domain`; `infrastructure` реализует внутренние порты.
+- Application/domain не импортируют Drizzle и не выполняют запросы к БД напрямую.
+
+```text
+Presentation → Application → Domain → Repository/port interface
+                                           ↑
+                              Infrastructure implementation
+```
+
+Repository — persistence boundary, а не обязательный generic CRUD wrapper для каждой таблицы. Интерфейс отражает потребности use case или aggregate.
+
+Commands и queries разделяются логически. Полноценный CQRS framework на старте не используется.
+
+---
+
+## 7. Модули и domain model
+
+### Provisional
+
+Предварительные capability areas:
+
+```text
+Identity / Access
+Organizations
+Patients
+Documents
+Laboratory
+Normalization
+Reference Ranges
+Consultations
+Reports
+Audit
+```
+
+Это не утверждённая карта Nest-модулей. Особенно требуют проектирования ownership и границы `Documents`, `Laboratory`, `Normalization` и `Reference Ranges`.
+
+Модули не импортируют внутреннюю реализацию друг друга. Взаимодействие идёт через публичные application interfaces или явные domain/application events.
+
+### Deferred
+
+Billing, Notifications, Integrations, Subscriptions и Entitlements.
+
+---
+
+## 8. Database и multi-tenancy
+
+### Accepted
+
+- PostgreSQL, Drizzle ORM и Drizzle Kit.
+- Основная медицинская и бизнес-модель хранится реляционно.
+- `jsonb` допустим для вспомогательных данных, но не заменяет domain model.
+- `Organization`, `User` и `Membership` — разные сущности.
+- Роль назначается membership, а не user.
+- Tenant-owned сущности содержат `organization_id`.
+- Tenant isolation проверяется authorization policy; deny by default.
+
+Предварительные сущности:
+
+```text
+organizations, users, memberships
+patients, documents
+lab_reports, observations
+indicators, indicator_aliases, units, reference_ranges
+sessions, audit_events, outbox_events
+```
+
+Это не утверждённая database schema.
+
+### Provisional
+
+- Один user сможет иметь несколько memberships.
+- Способ выбора active organization пока не выбран.
+- «Patient assigned to doctor» — только пример policy, не принятое продуктовое требование.
+
+---
+
+## 9. HTTP API и contracts
+
+### Accepted
+
+- REST, OpenAPI и namespace `/api/v1`.
+- Zod для runtime validation входных данных.
+- Generated frontend client.
+- Единый typed error contract.
+- `requestId` для каждого запроса.
+
+```json
+{
+  "error": {
+    "code": "PATIENT_NOT_FOUND",
+    "message": "Patient not found",
+    "requestId": "opaque-id"
+  }
+}
+```
+
+Frontend опирается на `code` и HTTP semantics, а не парсит `message`.
+
+### Provisional
+
+- Конкретная интеграция Nest + Zod + OpenAPI generation.
+- Публикация schema artifacts и compatibility rules.
+- Pagination, filtering, idempotency-key и concurrency-control conventions.
+
+---
+
+## 10. Authentication и sessions
+
+### Accepted
+
+- Self-hosted Keycloak в инфраструктуре РФ.
+- OIDC Authorization Code Flow + PKCE.
+- Browser не хранит access/refresh tokens в JavaScript-accessible storage.
+- Identity lifecycle, пароли, reset, verification, brute-force protection и MFA/passkeys принадлежат Keycloak.
+- Итоговая browser session использует `HttpOnly`, `Secure` и корректно scoped `SameSite` cookie.
+- Redis не требуется без измеримой причины.
+
+### Provisional
+
+Не приняты:
+
+- BFF/session owner — Nest или SvelteKit;
+- login/callback/logout flow;
+- хранение, шифрование и rotation Keycloak refresh token;
+- session schema, revocation и PostgreSQL session store;
+- SSR forwarding и server-to-server authentication;
+- cookie domain/path/SameSite policy и CSRF mechanism;
+- active organization context.
+
+Старая иллюстративная таблица `sessions(id, user_id, expires_at, ...)` недостаточна и не является утверждённой schema.
+
+---
+
+## 11. Authorization
+
+### Accepted
+
+```text
+Authentication
+  → Organization membership
+  → Permission
+  → Resource policy
+  → Use case
+```
+
+- Авторизация принадлежит приложению, а не Keycloak.
+- Модель: `Organization + Membership + Role + Permission + Resource Policy`.
+- Проверяется permission, а не строковое сравнение роли там, где возможно.
+- Backend всегда повторяет проверки.
+- Backend может возвращать resource capabilities, чтобы frontend не воспроизводил policy.
+- Отдельный authorization engine на старте не используется.
+
+### Provisional
+
+Набор ролей и permissions, назначения пациентов и capabilities contract проектируются с первыми use cases.
+
+---
+
+## 12. File upload и trust boundary
+
+### Accepted — [ADR-0003](docs/adr/0003-document-upload-quarantine.md)
+
+Browser загружает файл напрямую в private S3 по короткоживущему pre-signed URL. Постоянные S3 credentials browser не получает.
+
+```text
+uploading
+  → uploaded / quarantined
+  → queued
+  → processing
+  → completed | rejected | failed
+```
+
+Persisted state после upload называется `quarantined`; `uploaded` — факт перехода, а не доверенное состояние.
+
+1. Nest создаёт tenant-owned `Document` в `uploading` и случайный key в quarantine namespace.
+2. Nest выдаёт URL только для этого key с ограниченным TTL.
+3. Browser сообщает Nest о завершении upload.
+4. Nest server-side проверяет наличие объекта, ownership/key, заявленный размер и metadata.
+5. Nest через outbox ставит отдельное validation job; документ остаётся `quarantined`.
+6. Validation handler проверяет фактический размер, magic bytes, MIME/format и безопасное открытие файла без запуска OCR/extraction.
+7. После успешного validation result Nest переводит документ в `queued` и через outbox создаёт processing command.
+8. Только processing consumer запускает OCR/extraction и переводит документ в `processing`.
+9. Незавершённый или отклонённый объект истекает и удаляется по retention policy.
+
+До validation никакой pipeline не интерпретирует содержимое как доверенное. Download требует backend authorization и short-lived URL.
+
+### Deferred
+
+Malware scanner не входит в первый slice. Quarantine boundary должна позволять добавить его без изменения внешнего upload flow.
+
+---
+
+## 13. Document processing и RabbitMQ
+
+### Accepted
+
+- Python выполняет OCR, table/entity extraction и формирует технический extraction result.
+- Python не владеет business rules и application domain model.
+- Python не читает и не пишет основную application PostgreSQL.
+- Node отправляет versioned validation/processing commands; Python возвращает versioned validation и processing result/failure.
+- Node валидирует результат и преобразует его в собственную domain model.
+- Файлы и крупные OCR/extraction artifacts остаются в S3.
+- RabbitMQ содержит identifiers, version/correlation metadata и ссылки, но не файлы и не крупный OCR text.
+- Producer и consumer независимо валидируют сообщения.
+- JSON Schema достаточно на старте; Protobuf не нужен.
+
+```text
+requestId, documentId, jobId, messageId, contractVersion
+```
+
+Идентификаторы opaque; PII и medical values запрещены в routing keys.
+
+### Provisional
+
+Exchange/queue/routing keys, payload schemas, compatibility rules, result format/retention и retry taxonomy.
+
+---
+
+## 14. Надёжность async pipeline
+
+### Accepted
+
+- At-least-once delivery учитывается явно.
+- Consumers идемпотентны с первого рабочего pipeline.
+- `messageId`/`jobId`, unique constraints и детерминированные side effects защищают от дублей.
+- Временные ошибки получают bounded retry с backoff.
+- Permanent errors не повторяются бесконечно.
+- После исчерпания retries сообщение попадает в DLQ.
+- DLQ имеет alert и runbook повторной обработки.
+
+### Accepted — [ADR-0004](docs/adr/0004-transactional-outbox.md)
+
+Transactional outbox входит в первый production-like document slice:
+
+```text
+BEGIN
+  change business state
+  insert outbox event
+COMMIT
+
+outbox publisher → publish with confirms → mark delivered
+```
+
+Если DB commit прошёл, а RabbitMQ недоступен, задание остаётся в outbox. Publisher допускает retry; duplicate delivery нейтрализуется consumer idempotency.
+
+В направлении Python → Node worker подтверждает исходное сообщение только после надёжного сохранения результата и publisher confirm result/error. Полный failure protocol определяется вместе с message contract.
+
+---
+
+## 15. Infrastructure
+
+### Accepted
+
+- Selectel как основной cloud provider.
+- Managed PostgreSQL, S3-compatible Object Storage и Selectel Container Registry.
+- Docker для runtime-компонентов.
+- Docker Compose для local и начального VM deployment.
+- Окружения: `local`, `staging`, `production`.
+- Staging изолирован и содержит только synthetic data.
+- Stateful medical data не хранится на application VM.
+- PostgreSQL и RabbitMQ не публикуются в интернет.
+- Keycloak browser endpoints доступны через контролируемый HTTPS ingress; internal/admin endpoints не публикуются без необходимости.
+
+Локальная инфраструктура предоставляет PostgreSQL, RabbitMQ, MinIO и Keycloak. Способ запуска приложений определяется при создании repository scaffold.
+
+### Provisional
+
+- Reverse proxy и same-origin routing.
+- Владелец общего local Compose до появления `medved-infra`.
+- Backup/restore для RabbitMQ и Keycloak configuration.
+- VM topology, persistent volumes, RPO/RTO и disaster recovery.
+
+### Deferred
+
+Kubernetes рассматривается только при измеримой потребности в нескольких узлах, autoscaling, rolling deployment или сложной оркестрации.
+
+Проверенные предпосылки:
+
+- [Selectel API: Managed Databases, Object Storage и Container Registry](https://docs.selectel.ru/api/)
+- [PostgreSQL backups и PITR](https://docs.selectel.ru/managed-databases/postgresql/backups/)
+
+---
+
+## 16. CI/CD и migrations
+
+### Accepted
+
+Pull request: lint, typecheck, tests, secret/static security checks и build.
+
+Main branch:
+
+```text
+build immutable image
+→ push Git-SHA tag
+→ deploy staging
+→ migration step
+→ health/smoke checks
+```
+
+- Production deploy требует manual approval.
+- `latest` не используется как production version.
+- Миграции — отдельный step, не часть старта каждого API instance.
+- Runtime и migration DB roles разделены; runtime role не имеет DDL privileges.
+- Базовые инструменты: Renovate, Trivy, Gitleaks и Semgrep.
+- Critical/high finding блокирует release либо требует документированного исключения с владельцем и сроком.
+
+API предоставляет `/health/live` и `/health/ready`. Readiness не должна выключать весь API из-за некритичной подсистемы.
+
+---
+
+## 17. Observability и logging
+
+### Accepted
+
+- Structured JSON logs.
+- `requestId`, `jobId`, `documentId` и технические error codes.
+- Централизованный сбор production logs в инфраструктуре РФ.
+- Allowlist полей и redaction до записи.
+- Запрещены ФИО, диагнозы, medical values, OCR text, содержимое документов, cookies, authorization headers и tokens.
+- Identifiers не помещаются в URL query params и high-cardinality metric labels.
+
+Opaque `userId`, `organizationId` и `documentId` допустимы только в контролируемых логах с ограниченным доступом и retention; они не считаются анонимными.
+
+### Deferred — [ADR-0002](docs/adr/0002-error-monitoring-deferred.md)
+
+Error-monitoring platform не выбрана. Sentry SaaS не входит в обязательный стек: его стандартные регионы хранения находятся вне РФ, а telemetry требует отдельной privacy/legal оценки.
+
+До production выбирается in-RF/self-hosted решение либо документируется продолжение без отдельного error tracker.
+
+Источник: [International Data Transfers with Sentry](https://sentry.io/astro-assets/resources/legal/International-Data-Transfers-With-Sentry-2024-01-19.pdf).
+
+### Deferred
+
+OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana и Grafana Alerting — кандидаты, а не зафиксированный стек. Они выбираются по отдельному ADR при появлении эксплуатационных требований.
+
+Минимальные production alerts: API unavailable, 5xx spike, PostgreSQL unavailable, low disk, DLQ > 0, continuously growing queue и высокий document-processing failure rate.
+
+---
+
+## 18. Security и audit
+
+### Accepted
+
+- HTTPS only, HSTS, security headers, CORS allowlist и CSP.
+- Secure/HttpOnly cookies; SameSite и CSRF уточняются вместе с BFF.
+- Rate limits, request/file size limits и strict validation.
+- Private networking и least privilege.
+- Secrets поступают через protected CI/environment mechanism; реальные secrets не хранятся в Git.
+- PostgreSQL использует SSL, backups и PITR; restore проверяется практически.
+- S3 private; upload/download только через authorization и short-lived URL.
+- RabbitMQ использует отдельные producer/consumer credentials и vhost permissions.
+- Keycloak admin access ограничен; admin MFA обязателен до production.
+
+Audit log обязателен с первого production release и отделён от application logs. Для него нет application update/delete API, а runtime DB privileges препятствуют изменению обычным приложением. Это append-only control, но не защита от привилегированного DBA.
+
+Audit покрывает создание/изменение/просмотр пациента, upload/download/delete документа, исправление результата и генерацию отчёта.
+
+---
+
+## 19. Compliance release gate
+
+### Required before production
+
+До подтверждённой профильным юристом compliance matrix запрещены production launch и обработка реальных медицинских данных. Разработка и staging продолжаются на synthetic data.
+
+Матрица определяет:
+
+- роли оператора и обработчиков данных;
+- основания обработки и форму согласий;
+- категории данных и цели;
+- локализацию и трансграничную передачу;
+- retention для БД, S3, logs, audit и backups;
+- удаление, блокирование, исправление и экспорт;
+- правила внешних processors/SaaS;
+- обязательные организационные и технические меры;
+- incident response и notifications.
+
+Lifecycle/delete/export проектируются после получения матрицы. Baseline не заменяет юридическое заключение.
+
+---
+
+## 20. Gates первого production-like document slice
+
+### Accepted
+
+Обязательны:
+
+- tenant ownership и backend authorization;
+- quarantine upload и server-side validation до OCR;
+- versioned Node ↔ Python contracts;
+- idempotent consumers;
+- transactional outbox;
+- bounded retries и DLQ;
+- correlation IDs и redacted logs;
+- audit чувствительных действий;
+- migrations отдельным step;
+- backup и проверенный restore PostgreSQL;
+- health/smoke checks.
+
+Для реальных данных дополнительно закрывается compliance gate из раздела 19.
+
+---
+
+## 21. Реестр решений
+
+| Область | Решение | Статус |
+|---|---|---|
+| Product role | Организатор данных без diagnosis/treatment advice | **Accepted** |
+| MVP audience | Частный врач внутри Organization | **Accepted** |
+| Repository strategy | Polyrepo | **Accepted** |
+| OpenAPI artifact delivery | Механизм между repo | **Provisional** |
+| Frontend | SvelteKit + TypeScript | **Accepted** |
+| Backend | NestJS + Fastify + TypeScript | **Accepted** |
+| Backend architecture | Modular monolith | **Accepted** |
+| Module boundaries | Capability list требует уточнения | **Provisional** |
+| Persistence | PostgreSQL + Drizzle + Drizzle Kit | **Accepted** |
+| Persistence boundary | Repository/ports; no Drizzle in application/domain | **Accepted** |
+| Multi-tenancy | Organization + Membership + tenant ownership | **Accepted** |
+| Active organization | Механизм не выбран | **Provisional** |
+| HTTP API | REST + `/api/v1` + OpenAPI | **Accepted** |
+| Validation | Zod runtime validation | **Accepted** |
+| Nest/Zod/OpenAPI flow | Интеграция не выбрана | **Provisional** |
+| Frontend API | Generated TypeScript client | **Accepted** |
+| Authentication | Self-hosted Keycloak in РФ | **Accepted** |
+| OIDC | Authorization Code + PKCE | **Accepted** |
+| BFF/session owner | Nest или SvelteKit | **Provisional** |
+| Session storage/schema | Не утверждены | **Provisional** |
+| Redis | Без измеримой причины | **Deferred** |
+| Authorization | Roles + permissions + resource policies | **Accepted** |
+| File storage | Private S3 | **Accepted** |
+| File trust boundary | Quarantine lifecycle | **Accepted** |
+| Malware scanner | Не входит в первый slice | **Deferred** |
+| Queue | RabbitMQ | **Accepted** |
+| Document processing | Python без доступа к application DB | **Accepted** |
+| Messaging direction | Command → Python; result/error → Node | **Accepted** |
+| Message payloads | Schemas и compatibility rules | **Provisional** |
+| Queue reliability | Retry + DLQ + idempotency | **Accepted** |
+| Transactional outbox | В первом document slice | **Accepted** |
+| Cloud | Selectel | **Accepted** |
+| Initial deployment | Docker Compose/VM + managed data | **Accepted** |
+| Kubernetes | Только при измеримой потребности | **Deferred** |
+| Environments | local/staging/production; synthetic staging | **Accepted** |
+| Registry | Selectel, immutable Git-SHA tags | **Accepted** |
+| Production deploy | Manual approval | **Accepted** |
+| Error tracker | Выбор до production | **Deferred** |
+| Initial observability | Redacted logs + correlation IDs | **Accepted** |
+| OTel/Prometheus/Loki/Tempo/Grafana | Кандидаты | **Deferred** |
+| Security CI | Renovate + Trivy + Gitleaks + Semgrep | **Accepted** |
+| Audit log | Append-only application control | **Accepted** |
+| Compliance matrix | Юридически подтверждённые требования | **Required before production** |
+| Feature flags / A/B | Без use case | **Deferred** |
+| External authorization engine | Не использовать на старте | **Deferred** |
+| Full CQRS framework | Не использовать на старте | **Deferred** |
+
+---
+
+## 22. Следующие темы
+
+1. Границы Nest-модулей и структура `medved-back`.
+2. Domain model первого vertical slice.
+3. Database schema и tenant constraints.
+4. Testing strategy.
+5. Первый production-like vertical slice.
+6. Authentication/BFF/session/CSRF flow.
+7. RabbitMQ contract Node ↔ Python.
+8. OpenAPI artifact delivery.
+9. Branching/release conventions.
+10. Infrastructure topology и recovery objectives.
+
+Каждая тема завершается обновлением baseline и, для значимого решения с альтернативами, отдельным ADR.
