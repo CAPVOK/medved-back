@@ -14,11 +14,23 @@ describe('PatientsController', () => {
     controller = module.get(PatientsController);
   });
 
-  it('returns the patients list placeholder', () => {
-    expect(controller.findAll()).toBe('List of patients');
+  it('creates a patient', () => {
+    const patient = controller.create({ displayName: 'Test Patient' });
+
+    expect(patient).toMatchObject({ displayName: 'Test Patient' });
+    expect(patient.id).toEqual(expect.any(String));
+    expect(patient.createdAt).toEqual(expect.any(String));
   });
 
-  it('returns the requested patient placeholder', () => {
-    expect(controller.findOne('patient-123')).toBe('Patient patient-123');
+  it('returns the patients list', () => {
+    const patient = controller.create({ displayName: 'Test Patient' });
+
+    expect(controller.findAll()).toEqual([patient]);
+  });
+
+  it('returns one patient by id', () => {
+    const patient = controller.create({ displayName: 'Test Patient' });
+
+    expect(controller.findOne(patient.id)).toEqual(patient);
   });
 });

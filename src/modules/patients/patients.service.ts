@@ -1,12 +1,35 @@
-import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { CreatePatientDto } from './dto/create-patient.dto.js';
+import type { PatientResponseDto } from './dto/patient-response.dto.js';
 
 @Injectable()
 export class PatientsService {
-  findAll(): string {
-    return 'List of patients';
+  private readonly patients = new Map<string, PatientResponseDto>();
+
+  findAll(): PatientResponseDto[] {
+    return [...this.patients.values()];
   }
 
-  findOne(patientId: string): string {
-    return `Patient ${patientId}`;
+  findOne(patientId: string): PatientResponseDto {
+    const patient = this.patients.get(patientId);
+
+    if (!patient) {
+      throw new NotFoundException('Patient not found');
+    }
+
+    return patient;
+  }
+
+  create(dto: CreatePatientDto): PatientResponseDto {
+    const patient = {
+      id: randomUUID(),
+      displayName: dto.displayName,
+      createdAt: new Date().toISOString(),
+    } satisfies PatientResponseDto;
+
+    this.patients.set(patient.id, patient);
+
+    return patient;
   }
 }
