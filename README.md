@@ -29,7 +29,26 @@
 
 ```bash
 $ npm install
+$ cp .env.example .env
 ```
+
+## Configuration
+
+Configuration is validated when the application starts. Local files are read in
+this order, with the first defined value winning:
+
+```text
+.env.<NODE_ENV>.local
+.env.<NODE_ENV>
+.env.local
+.env
+```
+
+Runtime environment variables override file values. Supported `NODE_ENV` values
+are `development`, `staging`, and `production`; it defaults to `development` and
+must be provided by the runtime. When it is `production`, the application does
+not read `.env` files. Access validated values through `AppConfig`; do not read
+`process.env` throughout application code.
 
 ## Compile and run the project
 

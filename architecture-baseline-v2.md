@@ -395,6 +395,10 @@ outbox publisher → publish with confirms → mark delivered
 - Docker для runtime-компонентов.
 - Docker Compose для local и начального VM deployment.
 - Окружения: `local`, `staging`, `production`.
+- Конфигурация backend загружается через `@nestjs/config` и валидируется Zod при старте; невалидная конфигурация блокирует запуск.
+- Код получает конфигурацию через типизированные Nest providers, а не через разрозненные обращения к `process.env`.
+- Для development/staging допустимы игнорируемые Git `.env`-файлы. В production чтение `.env` отключено: значения поступают только из runtime environment/protected secret mechanism.
+- Runtime environment variables имеют приоритет над локальными файлами. `NODE_ENV` задаётся средой запуска и выбирает environment-specific файл до bootstrap приложения.
 - Staging изолирован и содержит только synthetic data.
 - Stateful medical data не хранится на application VM.
 - PostgreSQL и RabbitMQ не публикуются в интернет.
@@ -581,6 +585,7 @@ Lifecycle/delete/export проектируются после получения
 | Initial deployment | Docker Compose/VM + managed data | **Accepted** |
 | Kubernetes | Только при измеримой потребности | **Deferred** |
 | Environments | local/staging/production; synthetic staging | **Accepted** |
+| Backend configuration | `@nestjs/config` + startup Zod validation + typed provider; production runtime env only | **Accepted** |
 | Registry | Selectel, immutable Git-SHA tags | **Accepted** |
 | Production deploy | Manual approval | **Accepted** |
 | Error tracker | Выбор до production | **Deferred** |

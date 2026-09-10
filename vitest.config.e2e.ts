@@ -7,5 +7,10 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    env: {
+      NODE_ENV: 'staging',
+      TEST_STRING: 'test value',
+      TEST_NUMBER: '42',
+    },
   },
 });

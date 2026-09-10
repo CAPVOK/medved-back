@@ -9,5 +9,10 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    env: {
+      NODE_ENV: 'staging',
+      TEST_STRING: 'test value',
+      TEST_NUMBER: '42',
+    },
   },
 });
