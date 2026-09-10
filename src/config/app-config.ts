@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import type { EnvironmentVariables, NodeEnvironment } from './environment.js';
+import type {
+  EnvironmentVariables,
+  LogLevel,
+  NodeEnvironment,
+} from './environment.js';
 
 @Injectable()
 export class AppConfig {
@@ -15,6 +19,10 @@ export class AppConfig {
 
   get port(): number {
     return this.configService.get('PORT', { infer: true });
+  }
+
+  get logLevel(): LogLevel {
+    return this.configService.get('LOG_LEVEL', { infer: true });
   }
 
   get testString(): string {

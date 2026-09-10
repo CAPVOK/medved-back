@@ -220,20 +220,26 @@ sessions, audit_events, outbox_events
 - REST, OpenAPI и namespace `/api/v1`.
 - Zod для runtime validation входных данных.
 - Generated frontend client.
-- Единый typed error contract.
-- `requestId` для каждого запроса.
+- Единый typed error contract — [ADR-0006](docs/adr/0006-error-contract.md).
+- `requestId` для каждого запроса, в теле ответа и в заголовке `x-request-id`.
 
 ```json
 {
   "error": {
     "code": "PATIENT_NOT_FOUND",
-    "message": "Patient not found",
+    "message": "Пациент не найден.",
     "requestId": "opaque-id"
   }
 }
 ```
 
-Frontend опирается на `code` и HTTP semantics, а не парсит `message`.
+`details` присутствует только при `VALIDATION_FAILED` и содержит `{ field, code, message }` по каждому нарушению.
+
+`message` формирует backend как готовый человекочитаемый текст, поэтому frontend отображает любую ошибку, включая неизвестную ему. Ветвление логики допустимо только по `code` и HTTP semantics; парсинг `message` запрещён.
+
+Коды входят в публичный API contract: переименование — breaking change наравне со сменой URL.
+
+Непредвиденная ошибка всегда отдаётся как `INTERNAL_ERROR` с нейтральным текстом; детали остаются в логах. Отвергнутое значение поля не попадает ни в ответ, ни в логи.
 
 ### Provisional
 
@@ -455,8 +461,10 @@ API предоставляет `/health/live` и `/health/ready`. Readiness не
 
 ### Accepted
 
-- Structured JSON logs.
+- Structured JSON logs через `pino`.
 - `requestId`, `jobId`, `documentId` и технические error codes.
+- Единая точка обработки ошибок логирует каждую ошибку один раз: 4xx как `warn`, 5xx как `error`.
+- Тела запроса и ответа не логируются.
 - Централизованный сбор production logs в инфраструктуре РФ.
 - Allowlist полей и redaction до записи.
 - Запрещены ФИО, диагнозы, medical values, OCR text, содержимое документов, cookies, authorization headers и tokens.
@@ -590,6 +598,7 @@ Lifecycle/delete/export проектируются после получения
 | Production deploy | Manual approval | **Accepted** |
 | Error tracker | Выбор до production | **Deferred** |
 | Initial observability | Redacted logs + correlation IDs | **Accepted** |
+| Error contract | `code` + `message` + `requestId`; текст владеет backend | **Accepted** |
 | OTel/Prometheus/Loki/Tempo/Grafana | Кандидаты | **Deferred** |
 | Security CI | Renovate + Trivy + Gitleaks + Semgrep | **Accepted** |
 | Audit log | Append-only application control | **Accepted** |

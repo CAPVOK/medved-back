@@ -9,6 +9,7 @@ export default defineConfig({
     include: ['**/*.e2e-spec.ts'],
     env: {
       NODE_ENV: 'staging',
+      LOG_LEVEL: 'silent',
       TEST_STRING: 'test value',
       TEST_NUMBER: '42',
     },

@@ -1,11 +1,5 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { ParseUuidPipe } from '../../core/validation/index.js';
 import {
   createPatientSchema,
   type CreatePatientDto,
@@ -24,7 +18,7 @@ export class PatientsController {
 
   @Get(':patientId')
   findOne(
-    @Param('patientId', new ParseUUIDPipe()) patientId: string,
+    @Param('patientId', ParseUuidPipe) patientId: string,
   ): PatientResponseDto {
     return this.patientsService.findOne(patientId);
   }

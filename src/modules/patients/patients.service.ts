@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { CreatePatientDto } from './dto/create-patient.dto.js';
 import type { PatientResponseDto } from './dto/patient-response.dto.js';
+import { PatientNotFoundException } from './patients.errors.js';
 
 @Injectable()
 export class PatientsService {
@@ -15,7 +16,7 @@ export class PatientsService {
     const patient = this.patients.get(patientId);
 
     if (!patient) {
-      throw new NotFoundException('Patient not found');
+      throw new PatientNotFoundException({ logContext: { patientId } });
     }
 
     return patient;

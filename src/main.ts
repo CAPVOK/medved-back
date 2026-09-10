@@ -1,27 +1,21 @@
 import { NestFactory } from '@nestjs/core';
-import { StandardSchemaValidationPipe } from '@nestjs/common';
-import {
-  FastifyAdapter,
-  NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+
 import { AppModule } from './app.module.js';
+import { configureApp, createAdapter } from './bootstrap.js';
 import { AppConfig } from './config/app-config.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter(),
+    createAdapter(),
     {
       routeConflictPolicy: { duplicate: 'error', shadow: 'warn' },
+      bufferLogs: true,
     },
   );
 
-  app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(
-    new StandardSchemaValidationPipe({
-      transform: true,
-    }),
-  );
+  configureApp(app);
 
   const config = app.get(AppConfig);
 

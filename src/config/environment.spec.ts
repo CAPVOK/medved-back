@@ -10,6 +10,7 @@ describe('environment configuration', () => {
     ).toEqual({
       NODE_ENV: 'development',
       PORT: 3000,
+      LOG_LEVEL: 'info',
       TEST_STRING: 'test value',
       TEST_NUMBER: 42,
     });
