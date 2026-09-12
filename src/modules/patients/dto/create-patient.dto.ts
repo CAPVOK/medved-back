@@ -1,9 +1,16 @@
-import { z } from 'zod';
+import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsString, Length } from 'class-validator';
 
-export const createPatientSchema = z
-  .object({
-    displayName: z.string().trim().min(1).max(200),
+export class CreatePatientDto {
+  @ApiProperty({
+    description: 'Отображаемое имя пациента.',
+    example: 'Иванов Иван Иванович',
+    minLength: 1,
+    maxLength: 200,
   })
-  .strict();
-
-export type CreatePatientDto = z.infer<typeof createPatientSchema>;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(1, 200)
+  displayName!: string;
+}

@@ -1,48 +1,98 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ValidationError } from '@nestjs/common';
 import { mapIssues } from './issue.mapper.js';
 
 describe('mapIssues', () => {
-  it('maps issue code and path to a localized field error', () => {
-    const issues = [
-      { code: 'too_small', path: ['displayName'], message: 'Too small' },
-    ] as unknown as StandardSchemaV1.Issue[];
+  it('maps constraint name and property to a localized field error', () => {
+    const errors: ValidationError[] = [
+      {
+        property: 'displayName',
+        constraints: { isLength: 'displayName must be longer than 1' },
+      },
+    ];
 
-    expect(mapIssues(issues)).toEqual([
+    expect(mapIssues(errors)).toEqual([
       {
         field: 'displayName',
-        code: 'TOO_SMALL',
-        message: 'Значение слишком короткое или маленькое.',
+        code: 'ISLENGTH',
+        message: 'Недопустимая длина значения.',
       },
     ]);
   });
 
   it('does not expose the rejected value', () => {
     const patientName = 'Иванов Иван Иванович';
-    const issues = [
+    const errors: ValidationError[] = [
       {
-        code: 'too_big',
-        path: ['displayName'],
-        message: `Too big: received "${patientName}"`,
-        input: patientName,
+        property: 'displayName',
+        value: patientName,
+        constraints: { isLength: `${patientName} is too long` },
       },
-    ] as unknown as StandardSchemaV1.Issue[];
+    ];
 
-    expect(JSON.stringify(mapIssues(issues))).not.toContain(patientName);
+    expect(JSON.stringify(mapIssues(errors))).not.toContain(patientName);
   });
 
-  it('joins nested paths and supports key segments', () => {
-    const issues = [
-      { code: 'invalid_type', path: ['items', 0, { key: 'name' }] },
-    ] as unknown as StandardSchemaV1.Issue[];
+  it('flattens nested children into dotted field paths', () => {
+    const errors: ValidationError[] = [
+      {
+        property: 'items',
+        children: [
+          {
+            property: '0',
+            children: [
+              {
+                property: 'name',
+                constraints: { isString: 'name must be a string' },
+              },
+            ],
+          },
+        ],
+      },
+    ];
 
-    expect(mapIssues(issues)[0]?.field).toBe('items.0.name');
+    expect(mapIssues(errors)[0]?.field).toBe('items.0.name');
   });
 
-  it('falls back when the issue carries no path or code', () => {
-    const issues = [{ message: 'broken' }] as StandardSchemaV1.Issue[];
+  it('reports every failed constraint on a field, not just the first', () => {
+    const errors: ValidationError[] = [
+      {
+        property: 'displayName',
+        constraints: {
+          isString: 'displayName must be a string',
+          isLength: 'displayName must be longer than 1',
+        },
+      },
+    ];
 
-    expect(mapIssues(issues)).toEqual([
-      { field: 'body', code: 'INVALID', message: 'Недопустимое значение.' },
+    expect(mapIssues(errors)).toHaveLength(2);
+    expect(mapIssues(errors).map((error) => error.code).sort()).toEqual([
+      'ISLENGTH',
+      'ISSTRING',
+    ]);
+  });
+
+  it('falls back when an error carries no constraints or children', () => {
+    const errors: ValidationError[] = [{ property: 'displayName' }];
+
+    expect(mapIssues(errors)).toEqual([
+      { field: 'displayName', code: 'INVALID', message: 'Недопустимое значение.' },
+    ]);
+  });
+
+  it('maps the whitelist rejection for an unknown property', () => {
+    const errors: ValidationError[] = [
+      {
+        property: 'role',
+        constraints: { whitelistValidation: 'property role should not exist' },
+      },
+    ];
+
+    expect(mapIssues(errors)).toEqual([
+      {
+        field: 'role',
+        code: 'WHITELISTVALIDATION',
+        message: 'Передано неизвестное поле.',
+      },
     ]);
   });
 });

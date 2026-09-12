@@ -1,72 +1,71 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ValidationError } from '@nestjs/common';
 import type { FieldError } from './validation-exception.js';
 
 /**
- * Человекочитаемые сообщения по типу нарушения.
+ * Человекочитаемые сообщения по типу нарушения (имени constraint'а
+ * `class-validator`, например `isLength`, `isNotEmpty`).
  *
- * Сообщения самого валидатора англоязычны и техничны ("Too small: expected
- * string to have >=1 characters"), поэтому тексты задаются здесь.
+ * Сообщения самого `class-validator` англоязычны и технич ("displayName must
+ * be longer than or equal to 1 characters"), поэтому тексты задаются здесь.
  */
-const ISSUE_MESSAGES: Record<string, string> = {
-  invalid_type: 'Неверный тип значения.',
-  too_small: 'Значение слишком короткое или маленькое.',
-  too_big: 'Значение слишком длинное или большое.',
-  invalid_format: 'Неверный формат значения.',
-  invalid_value: 'Недопустимое значение.',
-  not_multiple_of: 'Недопустимое значение.',
-  unrecognized_keys: 'Передано неизвестное поле.',
-  invalid_union: 'Недопустимое значение.',
-  invalid_key: 'Недопустимый ключ.',
-  invalid_element: 'Недопустимый элемент.',
-  custom: 'Недопустимое значение.',
+const CONSTRAINT_MESSAGES: Record<string, string> = {
+  isNotEmpty: 'Значение обязательно.',
+  isDefined: 'Значение обязательно.',
+  isString: 'Неверный тип значения.',
+  isNumber: 'Неверный тип значения.',
+  isBoolean: 'Неверный тип значения.',
+  isArray: 'Неверный тип значения.',
+  isUuid: 'Неверный формат значения.',
+  isDateString: 'Неверный формат значения.',
+  isEmail: 'Неверный формат значения.',
+  isEnum: 'Недопустимое значение.',
+  isLength: 'Недопустимая длина значения.',
+  minLength: 'Значение слишком короткое.',
+  maxLength: 'Значение слишком длинное.',
+  min: 'Значение слишком маленькое.',
+  max: 'Значение слишком большое.',
+  whitelistValidation: 'Передано неизвестное поле.',
 };
 
 const DEFAULT_CODE = 'INVALID';
 const DEFAULT_MESSAGE = 'Недопустимое значение.';
 
 /**
- * Преобразует issues валидации в field errors.
+ * Преобразует `class-validator` errors в field errors.
  *
- * Отвергнутое значение намеренно отбрасывается: входные данные содержат ФИО и
- * медицинские значения, а ни ответ, ни логи не должны их нести. Наружу уходят
- * только путь к полю и тип нарушения.
+ * Отвергнутое значение (`error.value`) намеренно отбрасывается: входные
+ * данные содержат ФИО и медицинские значения, а ни ответ, ни логи не должны
+ * их нести. Наружу уходят только путь к полю и тип нарушения.
+ *
+ * Рекурсивно разворачивает `children` (вложенные объекты/массивы), собирая
+ * плоский список — тот же формат, что был у Zod issues.
  */
-export function mapIssues(
-  issues: readonly StandardSchemaV1.Issue[],
-): FieldError[] {
-  return issues.map((issue) => {
-    const code = readIssueCode(issue);
-
-    return {
-      field: formatPath(issue.path),
-      code: code?.toUpperCase() ?? DEFAULT_CODE,
-      message: (code && ISSUE_MESSAGES[code]) ?? DEFAULT_MESSAGE,
-    } satisfies FieldError;
-  });
+export function mapIssues(errors: readonly ValidationError[]): FieldError[] {
+  return errors.flatMap((error) => mapOne(error, ''));
 }
 
-function formatPath(path: StandardSchemaV1.Issue['path']): string {
-  if (!path || path.length === 0) {
-    return 'body';
-  }
+function mapOne(error: ValidationError, parentPath: string): FieldError[] {
+  const field = parentPath
+    ? `${parentPath}.${error.property}`
+    : error.property;
 
-  return path
-    .map((segment) =>
-      typeof segment === 'object' && segment !== null && 'key' in segment
-        ? String(segment.key)
-        : String(segment),
-    )
-    .join('.');
-}
+  const ownErrors = Object.keys(error.constraints ?? {}).map(
+    (constraint): FieldError => ({
+      field,
+      code: constraint.toUpperCase(),
+      message: CONSTRAINT_MESSAGES[constraint] ?? DEFAULT_MESSAGE,
+    }),
+  );
 
-/**
- * Спецификация Standard Schema не требует `code`, но Zod его предоставляет.
- * При отсутствии используется нейтральный fallback.
- */
-function readIssueCode(
-  issue: StandardSchemaV1.Issue,
-): string | undefined {
-  const code = (issue as { code?: unknown }).code;
+  const childErrors = (error.children ?? []).flatMap((child) =>
+    mapOne(child, field),
+  );
 
-  return typeof code === 'string' ? code : undefined;
+  const errors = [...ownErrors, ...childErrors];
+
+  // Свойство есть в error, но ни constraints, ни children не заполнены —
+  // защита от неизвестного формата ошибки, а не ожидаемый случай.
+  return errors.length > 0
+    ? errors
+    : [{ field, code: DEFAULT_CODE, message: DEFAULT_MESSAGE }];
 }

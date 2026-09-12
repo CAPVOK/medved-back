@@ -46,6 +46,13 @@ $ npm run db:seed       # fill local/staging with synthetic patients (SQL, src/d
 $ npm run db:studio     # browse data with Drizzle Studio
 ```
 
+## API documentation
+
+HTTP DTOs are `class-validator` + `class-transformer` classes. `@nestjs/swagger`
+scans controllers at startup and serves both the OpenAPI document and an
+interactive UI — no manually maintained `paths` file. Available at
+`/api/docs` (UI) and `/api/docs-json` (raw document) once the app is running.
+
 ## Configuration
 
 Configuration is validated when the application starts. Local files are read in

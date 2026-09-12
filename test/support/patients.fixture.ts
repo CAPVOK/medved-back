@@ -1,9 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
-import {
-  patientResponseSchema,
-  type PatientResponseDto,
-} from '../../src/modules/patients/dto/patient-response.dto.js';
+import type { PatientResponseDto } from '../../src/modules/patients/dto/patient-response.dto.js';
 
 /**
  * Создаёт пациента через публичный API и возвращает разобранный ответ.
@@ -27,5 +24,5 @@ export async function createPatient(
     );
   }
 
-  return patientResponseSchema.parse(response.json());
+  return response.json() as PatientResponseDto;
 }

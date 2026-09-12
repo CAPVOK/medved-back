@@ -221,7 +221,7 @@ sessions, audit_events, outbox_events
 ### Accepted
 
 - REST, OpenAPI и namespace `/api/v1`.
-- Zod для runtime validation входных данных.
+- `class-validator` + `class-transformer` для runtime validation HTTP DTO; `@nestjs/swagger` сканирует контроллеры и генерирует OpenAPI-документ — [ADR-0007](docs/adr/0007-http-validation-and-openapi.md).
 - Generated frontend client.
 - Единый typed error contract — [ADR-0006](docs/adr/0006-error-contract.md).
 - `requestId` для каждого запроса, в теле ответа и в заголовке `x-request-id`.
@@ -246,7 +246,6 @@ sessions, audit_events, outbox_events
 
 ### Provisional
 
-- Конкретная интеграция Nest + Zod + OpenAPI generation.
 - Публикация schema artifacts и compatibility rules.
 - Pagination, filtering, idempotency-key и concurrency-control conventions.
 
@@ -574,8 +573,8 @@ Lifecycle/delete/export проектируются после получения
 | Multi-tenancy | Organization + Membership + tenant ownership | **Accepted** |
 | Active organization | Механизм не выбран | **Provisional** |
 | HTTP API | REST + `/api/v1` + OpenAPI | **Accepted** |
-| Validation | Zod runtime validation | **Accepted** |
-| Nest/Zod/OpenAPI flow | Интеграция не выбрана | **Provisional** |
+| HTTP validation | class-validator + class-transformer DTO | **Accepted** |
+| OpenAPI generation | `@nestjs/swagger` сканирует контроллеры | **Accepted** |
 | Frontend API | Generated TypeScript client | **Accepted** |
 | Authentication | Self-hosted Keycloak in РФ | **Accepted** |
 | OIDC | Authorization Code + PKCE | **Accepted** |

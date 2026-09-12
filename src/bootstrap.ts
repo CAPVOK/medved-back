@@ -1,6 +1,7 @@
-import { StandardSchemaValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 
@@ -66,13 +67,31 @@ export function configureApp(app: NestFastifyApplication): void {
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
-    new StandardSchemaValidationPipe({
+    new ValidationPipe({
       transform: true,
-      exceptionFactory: (issues) => new ValidationException(mapIssues(issues)),
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      exceptionFactory: (errors) => new ValidationException(mapIssues(errors)),
     }),
   );
 
   // Без этого Nest не подписывается на SIGTERM/SIGINT, и `onModuleDestroy`
   // никогда не вызывается при остановке процесса
   app.enableShutdownHooks();
+
+  setupSwagger(app);
+}
+
+/**
+ * OpenAPI-документация.
+ */
+function setupSwagger(app: NestFastifyApplication): void {
+  const config = new DocumentBuilder()
+    .setTitle('Medved API')
+    .setVersion('0.0.1')
+    .build();
+
+  const document = SwaggerModule.createDocument(app, config);
+
+  SwaggerModule.setup('api/docs', app, document);
 }

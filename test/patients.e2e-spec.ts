@@ -1,6 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
-import { patientResponseSchema } from '../src/modules/patients/dto/patient-response.dto.js';
 import { createTestApp, resetDatabase } from './support/e2e-app.js';
 import { createPatient } from './support/patients.fixture.js';
 
@@ -28,12 +27,11 @@ describe('Patients (e2e)', () => {
 
       expect(response.statusCode).toBe(201);
 
-      const body = response.json();
-      expect(() => patientResponseSchema.parse(body)).not.toThrow();
-      expect(body).toMatchObject({
+      expect(response.json()).toMatchObject({
         id: expect.any(String),
         displayName: 'Тестовый пациент',
         createdAt: expect.any(String),
+        updatedAt: expect.any(String),
       });
     });
 
@@ -48,7 +46,7 @@ describe('Patients (e2e)', () => {
       expect(response.json()).toMatchObject({
         error: {
           code: 'VALIDATION_FAILED',
-          details: [{ field: 'displayName', code: 'TOO_SMALL' }],
+          details: [{ field: 'displayName', code: 'ISLENGTH' }],
         },
       });
     });
