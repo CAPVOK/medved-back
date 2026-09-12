@@ -21,19 +21,17 @@ import { REDACTED_PATHS, REDACTION_CENSOR } from './redaction.js';
         pinoHttp: {
           level: config.logLevel,
 
-          // Ключ `requestId` вместо pino-дефолтного `reqId` — для единообразия
-          // с телом ответа об ошибке. Значение берётся из `req.id`, который
-          // формирует `genReqId` адаптера.
+          // кладёт `req.id` в каждую строку запроса как top-level поле
+          quietReqLogger: true,
           customAttributeKeys: { reqId: 'requestId' },
 
           redact: { paths: REDACTED_PATHS, censor: REDACTION_CENSOR },
 
           // Тела запроса и ответа не логируются: они содержат медицинские и
-          // персональные данные. Из запроса берутся только метаданные.
+          // персональные данные. Из `req` остаётся только путь; `id` и `method`
+          // уже идут top-level (`requestId`) и из `GlobalExceptionFilter`.
           serializers: {
-            req: (request: { method: string; url: string; id: string }) => ({
-              id: request.id,
-              method: request.method,
+            req: (request: { url: string }) => ({
               url: stripQuery(request.url),
             }),
             res: (response: { statusCode: number }) => ({
