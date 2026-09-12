@@ -17,8 +17,7 @@ export const environmentSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: logLevelSchema.default('info'),
 
-  TEST_STRING: z.string().trim().min(1),
-  TEST_NUMBER: z.coerce.number().int(),
+  DATABASE_URL: z.url(),
 });
 
 export type EnvironmentVariables = z.infer<typeof environmentSchema>;

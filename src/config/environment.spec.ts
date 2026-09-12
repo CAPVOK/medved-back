@@ -4,33 +4,27 @@ describe('environment configuration', () => {
   it('coerces numeric values and applies defaults', () => {
     expect(
       validateEnvironment({
-        TEST_STRING: 'test value',
-        TEST_NUMBER: '42',
+        DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
       }),
     ).toEqual({
       NODE_ENV: 'development',
       PORT: 3000,
       LOG_LEVEL: 'info',
-      TEST_STRING: 'test value',
-      TEST_NUMBER: 42,
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
     });
   });
 
   it('rejects invalid values without including their contents', () => {
-    const invalidValue = 'not-a-number';
+    const invalidValue = 'not-a-url';
 
     expect(() =>
       validateEnvironment({
-        TEST_STRING: 'test value',
-        TEST_NUMBER: invalidValue,
+        DATABASE_URL: invalidValue,
       }),
-    ).toThrow('Invalid environment variables: TEST_NUMBER');
+    ).toThrow('Invalid environment variables: DATABASE_URL');
 
     try {
-      validateEnvironment({
-        TEST_STRING: 'test value',
-        TEST_NUMBER: invalidValue,
-      });
+      validateEnvironment({ DATABASE_URL: invalidValue });
     } catch (error) {
       expect((error as Error).message).not.toContain(invalidValue);
     }

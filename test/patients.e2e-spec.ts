@@ -1,7 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { patientResponseSchema } from '../src/modules/patients/dto/patient-response.dto.js';
-import { createTestApp } from './support/e2e-app.js';
+import { createTestApp, resetDatabase } from './support/e2e-app.js';
 import { createPatient } from './support/patients.fixture.js';
 
 const UNKNOWN_PATIENT_ID = '1b2ffbd4-9a4f-4c9e-8f0a-2c7a5f6d1e3b';
@@ -14,6 +14,7 @@ describe('Patients (e2e)', () => {
   });
 
   afterAll(async () => {
+    await resetDatabase(app);
     await app.close();
   });
 
@@ -118,6 +119,94 @@ describe('Patients (e2e)', () => {
           code: 'VALIDATION_FAILED',
           details: [{ field: 'patientId', code: 'INVALID_FORMAT' }],
         },
+      });
+    });
+  });
+
+  describe('PATCH /api/v1/patients/:patientId', () => {
+    it('updates displayName and bumps updatedAt', async () => {
+      const created = await createPatient(app, 'До обновления');
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/patients/${created.id}`,
+        payload: { displayName: 'После обновления' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body).toMatchObject({ id: created.id, displayName: 'После обновления' });
+      expect(new Date(body.updatedAt).getTime()).toBeGreaterThanOrEqual(
+        new Date(created.updatedAt).getTime(),
+      );
+    });
+
+    it('reports a missing patient with the domain code', async () => {
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/patients/${UNKNOWN_PATIENT_ID}`,
+        payload: { displayName: 'Новое имя' },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({
+        error: { code: 'PATIENT_NOT_FOUND' },
+      });
+    });
+  });
+
+  describe('DELETE /api/v1/patients/:patientId', () => {
+    it('deletes a patient and makes it unreachable afterwards', async () => {
+      const created = await createPatient(app, 'На удаление');
+
+      const deleteResponse = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/patients/${created.id}`,
+      });
+
+      expect(deleteResponse.statusCode).toBe(204);
+
+      const getResponse = await app.inject({
+        method: 'GET',
+        url: `/api/v1/patients/${created.id}`,
+      });
+
+      expect(getResponse.statusCode).toBe(404);
+    });
+
+    it('excludes a deleted patient from the list', async () => {
+      const created = await createPatient(app, 'Скрытый после удаления');
+
+      await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/patients/${created.id}`,
+      });
+
+      const listResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/patients',
+      });
+
+      expect(listResponse.json()).not.toContainEqual(
+        expect.objectContaining({ id: created.id }),
+      );
+    });
+
+    it('reports deleting an already-deleted patient as not found', async () => {
+      const created = await createPatient(app, 'Дважды удаляемый');
+
+      await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/patients/${created.id}`,
+      });
+      const secondDelete = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/patients/${created.id}`,
+      });
+
+      expect(secondDelete.statusCode).toBe(404);
+      expect(secondDelete.json()).toMatchObject({
+        error: { code: 'PATIENT_NOT_FOUND' },
       });
     });
   });

@@ -192,6 +192,9 @@ Billing, Notifications, Integrations, Subscriptions и Entitlements.
 - Роль назначается membership, а не user.
 - Tenant-owned сущности содержат `organization_id`.
 - Tenant isolation проверяется authorization policy; deny by default.
+- Repository — единственный слой, обращающийся к Drizzle; `organization_id` входит в каждый запрос repository к tenant-owned таблице.
+
+До Identity-модуля `organization_id` берётся из фиксированной константы в модуле (`DEV_ORGANIZATION_ID`), а не из authorization policy — replacement на auth guard/сессию является частью Identity-модуля, а не отдельной миграцией схемы.
 
 Предварительные сущности:
 

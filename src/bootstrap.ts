@@ -71,4 +71,8 @@ export function configureApp(app: NestFastifyApplication): void {
       exceptionFactory: (issues) => new ValidationException(mapIssues(issues)),
     }),
   );
+
+  // Без этого Nest не подписывается на SIGTERM/SIGINT, и `onModuleDestroy`
+  // никогда не вызывается при остановке процесса
+  app.enableShutdownHooks();
 }

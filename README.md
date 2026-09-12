@@ -30,6 +30,20 @@
 ```bash
 $ npm install
 $ cp .env.example .env
+$ docker-compose up -d      # local PostgreSQL
+$ npm run db:migrate
+```
+
+## Database
+
+PostgreSQL via Drizzle ORM. Migrations run as a separate step, not on
+application start.
+
+```bash
+$ npm run db:generate   # generate a migration from schema.ts changes
+$ npm run db:migrate    # apply pending migrations
+$ npm run db:seed       # fill local/staging with synthetic patients (SQL, src/database/seeds/)
+$ npm run db:studio     # browse data with Drizzle Studio
 ```
 
 ## Configuration

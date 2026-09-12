@@ -25,11 +25,7 @@ export class AppConfig {
     return this.configService.get('LOG_LEVEL', { infer: true });
   }
 
-  get testString(): string {
-    return this.configService.get('TEST_STRING', { infer: true });
-  }
-
-  get testNumber(): number {
-    return this.configService.get('TEST_NUMBER', { infer: true });
+  get databaseUrl(): string {
+    return this.configService.get('DATABASE_URL', { infer: true });
   }
 }

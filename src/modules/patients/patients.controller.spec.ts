@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PatientsController } from './patients.controller.js';
 import { PatientsService } from './patients.service.js';
+import { FakePatientsRepository } from './persistence/fake-patients.repository.js';
+import { PatientsRepository } from './persistence/patients.repository.js';
 
 describe('PatientsController', () => {
   let controller: PatientsController;
@@ -8,29 +10,32 @@ describe('PatientsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PatientsController],
-      providers: [PatientsService],
+      providers: [
+        PatientsService,
+        { provide: PatientsRepository, useClass: FakePatientsRepository },
+      ],
     }).compile();
 
     controller = module.get(PatientsController);
   });
 
-  it('creates a patient', () => {
-    const patient = controller.create({ displayName: 'Test Patient' });
+  it('creates a patient', async () => {
+    const patient = await controller.create({ displayName: 'Test Patient' });
 
     expect(patient).toMatchObject({ displayName: 'Test Patient' });
     expect(patient.id).toEqual(expect.any(String));
     expect(patient.createdAt).toEqual(expect.any(String));
   });
 
-  it('returns the patients list', () => {
-    const patient = controller.create({ displayName: 'Test Patient' });
+  it('returns the patients list', async () => {
+    const patient = await controller.create({ displayName: 'Test Patient' });
 
-    expect(controller.findAll()).toEqual([patient]);
+    await expect(controller.findAll()).resolves.toEqual([patient]);
   });
 
-  it('returns one patient by id', () => {
-    const patient = controller.create({ displayName: 'Test Patient' });
+  it('returns one patient by id', async () => {
+    const patient = await controller.create({ displayName: 'Test Patient' });
 
-    expect(controller.findOne(patient.id)).toEqual(patient);
+    await expect(controller.findOne(patient.id)).resolves.toEqual(patient);
   });
 });

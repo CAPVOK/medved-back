@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
-import { createTestApp } from './support/e2e-app.js';
+import { createTestApp, resetDatabase } from './support/e2e-app.js';
 
 /**
  * Кросс-модульные проверки: приложение поднимается тем же bootstrap, что и
@@ -16,6 +16,7 @@ describe('App (e2e)', () => {
   });
 
   afterAll(async () => {
+    await resetDatabase(app);
     await app.close();
   });
 
