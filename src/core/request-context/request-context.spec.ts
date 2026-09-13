@@ -39,7 +39,7 @@ describe('request context', () => {
       }),
     ]);
 
-    expect(seen.sort()).toEqual(['a', 'b']);
+    expect(seen.toSorted()).toEqual(['a', 'b']);
   });
 
   it('enterRequestContext sets the context for the current async branch', async () => {

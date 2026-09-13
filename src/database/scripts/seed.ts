@@ -18,7 +18,7 @@ async function main(): Promise<void> {
     file.endsWith('.sql'),
   );
 
-  for (const file of files.sort()) {
+  for (const file of files.toSorted()) {
     const script = await readFile(path.join(seedsDir, file), 'utf-8');
 
     console.log(`Applying seed: ${file}`);

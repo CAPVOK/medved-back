@@ -37,7 +37,10 @@ export abstract class AppException extends Error {
   readonly logContext?: LogContext;
 
   constructor(options: AppExceptionOptions = {}) {
-    super(undefined, options.cause === undefined ? undefined : { cause: options.cause });
+    super(
+      undefined,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.name = new.target.name;
     this.logContext = options.logContext;
   }

@@ -65,17 +65,22 @@ describe('mapIssues', () => {
     ];
 
     expect(mapIssues(errors)).toHaveLength(2);
-    expect(mapIssues(errors).map((error) => error.code).sort()).toEqual([
-      'ISLENGTH',
-      'ISSTRING',
-    ]);
+    expect(
+      mapIssues(errors)
+        .map((error) => error.code)
+        .toSorted(),
+    ).toEqual(['ISLENGTH', 'ISSTRING']);
   });
 
   it('falls back when an error carries no constraints or children', () => {
     const errors: ValidationError[] = [{ property: 'displayName' }];
 
     expect(mapIssues(errors)).toEqual([
-      { field: 'displayName', code: 'INVALID', message: 'Недопустимое значение.' },
+      {
+        field: 'displayName',
+        code: 'INVALID',
+        message: 'Недопустимое значение.',
+      },
     ]);
   });
 

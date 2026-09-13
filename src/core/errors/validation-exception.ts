@@ -12,7 +12,10 @@ import { CommonErrorCode } from './error-code.js';
  */
 export class FieldError {
   /** Путь к полю в формате `items.0.name`. */
-  @ApiProperty({ description: 'Путь к полю в формате `items.0.name`.', example: 'displayName' })
+  @ApiProperty({
+    description: 'Путь к полю в формате `items.0.name`.',
+    example: 'displayName',
+  })
   readonly field!: string;
 
   /** Машинный код нарушения, например `ISLENGTH`. */

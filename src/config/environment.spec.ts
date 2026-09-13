@@ -17,17 +17,22 @@ describe('environment configuration', () => {
   it('rejects invalid values without including their contents', () => {
     const invalidValue = 'not-a-url';
 
-    expect(() =>
-      validateEnvironment({
-        DATABASE_URL: invalidValue,
-      }),
-    ).toThrow('Invalid environment variables: DATABASE_URL');
+    let caught: unknown;
 
     try {
       validateEnvironment({ DATABASE_URL: invalidValue });
     } catch (error) {
-      expect((error as Error).message).not.toContain(invalidValue);
+      caught = error;
     }
+
+    // Присвоение вне `catch`, а не `expect` внутри него: если функция
+    // перестанет бросать, тест должен упасть на этой проверке, а не молча
+    // пройти без единого выполненного assert.
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe(
+      'Invalid environment variables: DATABASE_URL',
+    );
+    expect((caught as Error).message).not.toContain(invalidValue);
   });
 
   it('rejects an unsupported NODE_ENV', () => {

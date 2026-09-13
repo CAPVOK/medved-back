@@ -133,7 +133,10 @@ describe('Patients (e2e)', () => {
 
       expect(response.statusCode).toBe(200);
       const body = response.json();
-      expect(body).toMatchObject({ id: created.id, displayName: 'После обновления' });
+      expect(body).toMatchObject({
+        id: created.id,
+        displayName: 'После обновления',
+      });
       expect(new Date(body.updatedAt).getTime()).toBeGreaterThanOrEqual(
         new Date(created.updatedAt).getTime(),
       );

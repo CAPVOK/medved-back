@@ -45,9 +45,7 @@ export function mapIssues(errors: readonly ValidationError[]): FieldError[] {
 }
 
 function mapOne(error: ValidationError, parentPath: string): FieldError[] {
-  const field = parentPath
-    ? `${parentPath}.${error.property}`
-    : error.property;
+  const field = parentPath ? `${parentPath}.${error.property}` : error.property;
 
   const ownErrors = Object.keys(error.constraints ?? {}).map(
     (constraint): FieldError => ({

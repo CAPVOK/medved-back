@@ -33,9 +33,9 @@ describe('ParseUuidPipe', () => {
   });
 
   it('rejects a non-string value', async () => {
-    await expect(pipe.transform(42, metadata('patientId'))).rejects.toBeInstanceOf(
-      ValidationException,
-    );
+    await expect(
+      pipe.transform(42, metadata('patientId')),
+    ).rejects.toBeInstanceOf(ValidationException);
   });
 
   it('falls back when the parameter is unnamed', async () => {

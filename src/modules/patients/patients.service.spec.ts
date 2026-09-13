@@ -89,10 +89,7 @@ describe('PatientsService', () => {
 
   it('rejects deleting a patient that does not exist', async () => {
     await expect(
-      service.delete(
-        '00000000-0000-4000-8000-000000000000',
-        ORG_A,
-      ),
+      service.delete('00000000-0000-4000-8000-000000000000', ORG_A),
     ).rejects.toBeInstanceOf(PatientNotFoundException);
   });
 

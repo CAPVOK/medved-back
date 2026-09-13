@@ -41,9 +41,8 @@ describe('Request context (e2e)', () => {
       imports: [ContextProbeModule],
     }).compile();
 
-    app = moduleRef.createNestApplication<NestFastifyApplication>(
-      createAdapter(),
-    );
+    app =
+      moduleRef.createNestApplication<NestFastifyApplication>(createAdapter());
     configureApp(app);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();

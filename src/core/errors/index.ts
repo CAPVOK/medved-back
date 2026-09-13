@@ -1,4 +1,3 @@
-export { ApiErrorResponse } from './api-error-response.decorator.js';
 export {
   ForbiddenException,
   InternalException,

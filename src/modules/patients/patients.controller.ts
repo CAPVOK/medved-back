@@ -9,8 +9,8 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ApiErrorResponse } from '../../core/errors/index.js';
+import { ApiTags } from '@nestjs/swagger';
+import { ApiDoc } from '../../core/openapi/index.js';
 import { ParseUuidPipe } from '../../core/validation/index.js';
 import { DEV_ORGANIZATION_ID } from './dev-tenant.js';
 import { CreatePatientDto } from './dto/create-patient.dto.js';
@@ -18,32 +18,46 @@ import { PatientResponseDto } from './dto/patient-response.dto.js';
 import { UpdatePatientDto } from './dto/update-patient.dto.js';
 import { PatientsService } from './patients.service.js';
 
+const PATIENT_ID_PARAM = {
+  name: 'patientId',
+  description: 'Идентификатор пациента.',
+};
+
 @ApiTags('Patients')
 @Controller('patients')
 export class PatientsController {
   constructor(private readonly patientsService: PatientsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Список пациентов' })
-  @ApiResponse({
-    status: 200,
-    description: 'Список пациентов текущей организации.',
-    type: [PatientResponseDto],
+  @ApiDoc({
+    summary: 'Список пациентов',
+    response: {
+      status: 200,
+      description: 'Список пациентов текущей организации.',
+      type: [PatientResponseDto],
+    },
   })
   findAll(): Promise<PatientResponseDto[]> {
     return this.patientsService.findAll(DEV_ORGANIZATION_ID);
   }
 
   @Get(':patientId')
-  @ApiOperation({ summary: 'Получить пациента' })
-  @ApiParam({ name: 'patientId', description: 'Идентификатор пациента.' })
-  @ApiResponse({
-    status: 200,
-    description: 'Пациент найден.',
-    type: PatientResponseDto,
+  @ApiDoc({
+    summary: 'Получить пациента',
+    params: [PATIENT_ID_PARAM],
+    response: {
+      status: 200,
+      description: 'Пациент найден.',
+      type: PatientResponseDto,
+    },
+    errors: [
+      {
+        status: 400,
+        description: 'Идентификатор пациента имеет неверный формат.',
+      },
+      { status: 404, description: 'Пациент не найден.' },
+    ],
   })
-  @ApiErrorResponse(400, 'Идентификатор пациента имеет неверный формат.')
-  @ApiErrorResponse(404, 'Пациент не найден.')
   findOne(
     @Param('patientId', ParseUuidPipe) patientId: string,
   ): Promise<PatientResponseDto> {
@@ -51,27 +65,33 @@ export class PatientsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Создать пациента' })
-  @ApiResponse({
-    status: 201,
-    description: 'Пациент создан.',
-    type: PatientResponseDto,
+  @ApiDoc({
+    summary: 'Создать пациента',
+    response: {
+      status: 201,
+      description: 'Пациент создан.',
+      type: PatientResponseDto,
+    },
+    errors: [{ status: 400, description: 'Данные не прошли валидацию.' }],
   })
-  @ApiErrorResponse(400, 'Данные не прошли валидацию.')
   create(@Body() body: CreatePatientDto): Promise<PatientResponseDto> {
     return this.patientsService.create(body, DEV_ORGANIZATION_ID);
   }
 
   @Patch(':patientId')
-  @ApiOperation({ summary: 'Обновить пациента' })
-  @ApiParam({ name: 'patientId', description: 'Идентификатор пациента.' })
-  @ApiResponse({
-    status: 200,
-    description: 'Пациент обновлён.',
-    type: PatientResponseDto,
+  @ApiDoc({
+    summary: 'Обновить пациента',
+    params: [PATIENT_ID_PARAM],
+    response: {
+      status: 200,
+      description: 'Пациент обновлён.',
+      type: PatientResponseDto,
+    },
+    errors: [
+      { status: 400, description: 'Данные не прошли валидацию.' },
+      { status: 404, description: 'Пациент не найден.' },
+    ],
   })
-  @ApiErrorResponse(400, 'Данные не прошли валидацию.')
-  @ApiErrorResponse(404, 'Пациент не найден.')
   update(
     @Param('patientId', ParseUuidPipe) patientId: string,
     @Body() body: UpdatePatientDto,
@@ -81,11 +101,18 @@ export class PatientsController {
 
   @Delete(':patientId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Удалить пациента' })
-  @ApiParam({ name: 'patientId', description: 'Идентификатор пациента.' })
-  @ApiResponse({ status: 204, description: 'Пациент удалён.' })
-  @ApiErrorResponse(400, 'Идентификатор пациента имеет неверный формат.')
-  @ApiErrorResponse(404, 'Пациент не найден.')
+  @ApiDoc({
+    summary: 'Удалить пациента',
+    params: [PATIENT_ID_PARAM],
+    response: { status: 204, description: 'Пациент удалён.' },
+    errors: [
+      {
+        status: 400,
+        description: 'Идентификатор пациента имеет неверный формат.',
+      },
+      { status: 404, description: 'Пациент не найден.' },
+    ],
+  })
   delete(@Param('patientId', ParseUuidPipe) patientId: string): Promise<void> {
     return this.patientsService.delete(patientId, DEV_ORGANIZATION_ID);
   }
