@@ -1,11 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import {
-  type Database,
-  InjectDatabase,
-} from '../../../database/database.module.js';
-import { patients } from '../../../database/schema.js';
+import { type Database, InjectDatabase, patients } from '../../../database/index.js';
 import type { PatientModel } from './patient.model.js';
 
 export interface CreatePatientInput {

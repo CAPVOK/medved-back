@@ -1,9 +1,9 @@
+import { LoggingModule } from './core/logging/index.js';
 import { Module } from '@nestjs/common';
 
-import { ConfigurationModule } from './config/configuration.module.js';
+import { ConfigurationModule } from './config/index.js';
 import { ErrorsModule } from './core/errors/index.js';
-import { LoggingModule } from './core/logging/logging.module.js';
-import { PatientsModule } from './modules/patients/patients.module.js';
+import { PatientsModule } from './modules/patients/index.js';
 
 @Module({
   imports: [ConfigurationModule, LoggingModule, ErrorsModule, PatientsModule],

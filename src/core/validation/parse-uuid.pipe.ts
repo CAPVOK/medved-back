@@ -1,7 +1,7 @@
 import {
+  type ArgumentMetadata,
   Injectable,
   ParseUUIDPipe,
-  type ArgumentMetadata,
 } from '@nestjs/common';
 
 import { ValidationException } from '../errors/index.js';

@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import postgres from 'postgres';
 
@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   );
 
   for (const file of files.toSorted()) {
-    const script = await readFile(path.join(seedsDir, file), 'utf-8');
+    const script = await readFile(path.join(seedsDir, file), 'utf8');
 
     console.log(`Applying seed: ${file}`);
     await sql.unsafe(script);

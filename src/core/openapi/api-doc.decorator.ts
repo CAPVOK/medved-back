@@ -1,6 +1,6 @@
-import { applyDecorators, type Type } from '@nestjs/common';
+import { type Type, applyDecorators } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
-import { ErrorResponseBody } from '../errors/error-response.js';
+import { ErrorResponseBody } from '../errors/index.js';
 
 export interface ApiDocParam {
   readonly name: string;

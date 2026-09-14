@@ -4,11 +4,10 @@ import {
   Module,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { type PostgresJsDatabase, drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { AppConfig } from '../config/app-config.js';
-import { ConfigurationModule } from '../config/configuration.module.js';
+import { AppConfig, ConfigurationModule } from '../config/index.js';
 import * as schema from './schema.js';
 
 export type Database = PostgresJsDatabase<typeof schema>;

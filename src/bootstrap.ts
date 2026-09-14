@@ -5,10 +5,10 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 
-import { mapIssues, ValidationException } from './core/errors/index.js';
+import { ValidationException, mapIssues } from './core/errors/index.js';
 import {
-  enterRequestContext,
   REQUEST_ID_HEADER,
+  enterRequestContext,
   resolveRequestId,
 } from './core/request-context/index.js';
 
@@ -36,7 +36,7 @@ export function createAdapter(): FastifyAdapter {
   instance.addHook(
     'onRequest',
     (request: FastifyRequest, _reply: FastifyReply, done: () => void) => {
-      enterRequestContext({ requestId: String(request.id) });
+      enterRequestContext({ requestId: request.id });
       done();
     },
   );
@@ -49,7 +49,7 @@ export function createAdapter(): FastifyAdapter {
       payload: unknown,
       done: (error: Error | null, payload?: unknown) => void,
     ) => {
-      reply.header(REQUEST_ID_HEADER, String(request.id));
+      reply.header(REQUEST_ID_HEADER, request.id);
       done(null, payload);
     },
   );

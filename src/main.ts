@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { AppModule } from './app.module.js';
 import { configureApp, createAdapter } from './bootstrap.js';
-import { AppConfig } from './config/app-config.js';
+import { AppConfig } from './config/index.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(

@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 
-import { AppConfig } from '../../config/app-config.js';
-import { ConfigurationModule } from '../../config/configuration.module.js';
+import { AppConfig, ConfigurationModule } from '../../config/index.js';
 import { REDACTED_PATHS, REDACTION_CENSOR } from './redaction.js';
 
 /**

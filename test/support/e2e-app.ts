@@ -6,8 +6,8 @@ import { configureApp, createAdapter } from '../../src/bootstrap.js';
 import {
   DATABASE_CONNECTION,
   type Database,
-} from '../../src/database/database.module.js';
-import { patients } from '../../src/database/schema.js';
+  patients,
+} from '../../src/database/index.js';
 
 /**
  * Поднимает приложение для e2e так же, как это делает production bootstrap.

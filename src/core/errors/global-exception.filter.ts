@@ -1,16 +1,15 @@
 import {
+  type ArgumentsHost,
   Catch,
+  type ExceptionFilter,
   HttpException,
   HttpStatus,
   Injectable,
-  type ArgumentsHost,
-  type ExceptionFilter,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 
-import { getRequestId } from '../request-context/request-context.js';
-import { REQUEST_ID_HEADER } from '../request-context/request-id.js';
+import { REQUEST_ID_HEADER, getRequestId } from '../request-context/index.js';
 import { AppException } from './app-exception.js';
 import { CommonErrorCode } from './error-code.js';
 import type { ErrorResponseBody } from './error-response.js';
@@ -99,7 +98,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const reply = http.getResponse<FastifyReply>();
     // Контекст запроса — основной источник; `request.id` как fallback на случай,
     // если ошибка возникла до `onRequest` hook.
-    const requestId = getRequestId() ?? String(request.id);
+    const requestId = getRequestId() ?? request.id;
 
     const normalized = this.normalize(exception, requestId);
 

@@ -3,10 +3,10 @@ import { Test } from '@nestjs/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { configureApp, createAdapter } from '../src/bootstrap.js';
-import { LoggingModule } from '../src/core/logging/logging.module.js';
+import { ConfigurationModule } from '../src/config/index.js';
 import { ErrorsModule } from '../src/core/errors/index.js';
+import { LoggingModule } from '../src/core/logging/index.js';
 import { getRequestId } from '../src/core/request-context/index.js';
-import { ConfigurationModule } from '../src/config/configuration.module.js';
 
 /** Провайдер в глубине графа: если id виден здесь, он виден и репозиторию. */
 @Injectable()
