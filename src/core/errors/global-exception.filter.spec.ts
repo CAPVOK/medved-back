@@ -51,6 +51,7 @@ function createFilter() {
   const logger = {
     error: vi.fn<(context: object, message: string) => void>(),
     warn: vi.fn<(context: object, message: string) => void>(),
+    setContext: vi.fn<(context: string) => void>(),
   };
   const reporter = { report: vi.fn<ErrorReporter['report']>() };
   const filter = new GlobalExceptionFilter(

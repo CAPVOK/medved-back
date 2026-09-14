@@ -7,7 +7,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { PinoLogger } from 'nestjs-pino';
 
 import { REQUEST_ID_HEADER, getRequestId } from '../request-context/index.js';
 import { AppException } from './app-exception.js';
@@ -87,10 +87,16 @@ interface NormalizedError {
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   constructor(
-    @InjectPinoLogger(GlobalExceptionFilter.name)
     private readonly logger: PinoLogger,
     private readonly errorReporter: ErrorReporter,
-  ) {}
+  ) {
+    // Обычный `PinoLogger` + `setContext()`, а не `@InjectPinoLogger(context)`:
+    // тот регистрирует провайдер `PinoLogger:<context>` через side-effect при
+    // импорте модуля с декоратором — порядок относительно `LoggerModule.
+    // forRootAsync()` в `logging.module.ts` не гарантирован (ESM import order,
+    // легко ломается перестановкой импортов) и реально ломался так на проде.
+    this.logger.setContext(GlobalExceptionFilter.name);
+  }
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
