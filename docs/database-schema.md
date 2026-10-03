@@ -1,7 +1,7 @@
 # Database schema Medved
 
-> Статус документа: **Draft — поэтапная проверка**  
-> Актуализирован: **2026-09-19**  
+> Статус документа: **Draft — поэтапная проверка**<br>
+> Актуализирован: **2026-10-03**<br>
 > Назначение: единый источник правды для логической схемы PostgreSQL.
 
 Этот документ описывает таблицы, поля, связи, ограничения, индексы, сценарии
@@ -54,10 +54,9 @@
 - [25. Обязательно для MVP](#mvp)
 - [26. Добавить позже](#later)
 - [27. Реестр открытых решений](#open-decisions)
-- [28. Порядок проверки](#review-order)
-- [29. Журнал подтверждения](#review-log)
 
 <a id="decision-statuses"></a>
+
 ## 1. Статусы решений
 
 | Статус     | Значение                                                  |
@@ -71,6 +70,7 @@
 может быть `Accepted`, но отдельное дополнительное поле в ней — `Proposed`.
 
 <a id="scope"></a>
+
 ## 2. Границы текущей схемы
 
 ### 2.1. Продуктовые сценарии
@@ -100,6 +100,7 @@
 - таблица под каждый узкий тип медицинского документа.
 
 <a id="common-rules"></a>
+
 ## 3. Общие правила
 
 ### 3.1. Идентификаторы и время — `Accepted`
@@ -190,6 +191,7 @@ Lifecycle `lab_reports` и `observations` при удалении докумен
 - новая информация записывается новой строкой.
 
 <a id="entity-map"></a>
+
 ## 4. Карта связей и названия сущностей
 
 ```text
@@ -218,30 +220,31 @@ Encounter не владеет всей медицинской историей. 
 
 Названия сущностей в документе:
 
-| Таблица / сущность | Русское название | Статус в схеме |
-|---|---|---|
-| `organizations` | Организации | Граница tenant; точная схема открыта. |
-| `users` | Пользователи | Глобальные учётные записи; точная схема открыта. |
-| `memberships` | Участие пользователя в организации | Связь пользователя и организации; точная схема открыта. |
-| `patients` | Пациенты | Основная таблица. |
-| `encounters` | Приёмы | Основная таблица. |
-| `diagnoses` | Диагнозы | Текущее состояние. |
-| `diagnosis_history` | История диагнозов | Append-only события. |
-| `documents` | Документы | Метаданные файлов. |
-| `lab_reports` | Лабораторные исследования (бланки) | Группа результатов. |
-| `observations` | Лабораторные результаты (показатели) | Отдельные значения. |
-| `indicators` | Справочник показателей | Нормализованные понятия. |
-| `indicator_aliases` | Варианты названий показателей | Предложено для нормализации. |
-| `units` | Единицы измерения | Отложено. |
-| `indicator_units` | Допустимые единицы показателей | Отложено. |
-| `medical_orders` | Назначения | Текущее состояние. |
-| `medical_order_notes` | Заметки по назначениям | Append-only наблюдения. |
-| `outbox_events` | Исходящие события | Техническая очередь публикации. |
-| `document_processing_jobs` | Задания обработки документов | Точная схема открыта. |
-| `audit_events` | События аудита | Append-only контроль действий. |
-| `reference_ranges` | Референсные диапазоны | Отложено. |
+| Таблица / сущность         | Русское название                     | Статус в схеме                                          |
+| -------------------------- | ------------------------------------ | ------------------------------------------------------- |
+| `organizations`            | Организации                          | Граница tenant; точная схема открыта.                   |
+| `users`                    | Пользователи                         | Глобальные учётные записи; точная схема открыта.        |
+| `memberships`              | Участие пользователя в организации   | Связь пользователя и организации; точная схема открыта. |
+| `patients`                 | Пациенты                             | Основная таблица.                                       |
+| `encounters`               | Приёмы                               | Основная таблица.                                       |
+| `diagnoses`                | Диагнозы                             | Текущее состояние.                                      |
+| `diagnosis_history`        | История диагнозов                    | Append-only события.                                    |
+| `documents`                | Документы                            | Метаданные файлов.                                      |
+| `lab_reports`              | Лабораторные исследования (бланки)   | Группа результатов.                                     |
+| `observations`             | Лабораторные результаты (показатели) | Отдельные значения.                                     |
+| `indicators`               | Справочник показателей               | Нормализованные понятия.                                |
+| `indicator_aliases`        | Варианты названий показателей        | Предложено для нормализации.                            |
+| `units`                    | Единицы измерения                    | Отложено.                                               |
+| `indicator_units`          | Допустимые единицы показателей       | Отложено.                                               |
+| `medical_orders`           | Назначения                           | Текущее состояние.                                      |
+| `medical_order_notes`      | Заметки по назначениям               | Append-only наблюдения.                                 |
+| `outbox_events`            | Исходящие события                    | Техническая очередь публикации.                         |
+| `document_processing_jobs` | Задания обработки документов         | Точная схема открыта.                                   |
+| `audit_events`             | События аудита                       | Append-only контроль действий.                          |
+| `reference_ranges`         | Референсные диапазоны                | Отложено.                                               |
 
 <a id="enums"></a>
+
 ## 5. Перечисления (enum)
 
 ### 5.1. `patient_sex` — `Accepted`
@@ -348,6 +351,7 @@ lt | lte | eq | gte | gt
 `gt` — больше (`>`).
 
 <a id="identity"></a>
+
 ## 6. Пользователи, организации и участие в них (Identity)
 
 ### 6.1. Статус
@@ -392,6 +396,7 @@ membership в момент операции дополнительно пров�
 TODO: нужно обсудить пояснить
 
 <a id="patients"></a>
+
 ## 7. Пациенты — `patients` (`Accepted`)
 
 ### 7.1. Назначение и кейсы
@@ -432,19 +437,18 @@ CHECK (btrim(full_name) <> '')
 Constraint с `current_date` не фиксируется, чтобы CHECK не зависел от текущего
 времени.
 
-### 7.4. Индексы — `Proposed`
+### 7.4. Индексы — `Accepted`
 
 ```text
 (organization_id, created_at DESC, id)
   WHERE deleted_at IS NULL
-
-(organization_id, lower(full_name))
-  WHERE deleted_at IS NULL
 ```
 
-`pg_trgm` для substring/fuzzy search добавляется позже при реальной потребности.
+Назначение: список неудалённых пациентов выбранной организации в порядке от
+новых к старым; `id` обеспечивает стабильную сортировку и keyset pagination.
 
 <a id="encounters"></a>
+
 ## 8. Приёмы — `encounters` (`Accepted`, кроме отмеченных вопросов)
 
 ### 8.1. Назначение и кейсы
@@ -513,8 +517,18 @@ OR
   WHERE deleted_at IS NULL
 ```
 
-Они покрывают patient timeline и глобальный список приёмов без создания
-отдельной timeline-таблицы.
+- `(organization_id, started_at DESC, id)` — глобальный список приёмов
+  организации по дате без фильтра по врачу или пациенту.
+- `(organization_id, doctor_id, started_at DESC, id)` — список и календарь
+  приёмов конкретного врача.
+- `(organization_id, patient_id, started_at DESC, id)` — история приёмов в
+  карточке пациента и patient timeline.
+- `(organization_id, status, started_at DESC, id)` — глобальный список с
+  фильтром по статусу.
+
+Все четыре индекса содержат только неудалённые приёмы. Они покрывают основные
+варианты списка без отдельной timeline-таблицы; после появления статистики часть
+индексов можно пересмотреть, если PostgreSQL ими не пользуется.
 
 ### 8.5. Открытые вопросы
 
@@ -536,6 +550,7 @@ OR
 описывает только медицинский encounter, а не календарный appointment.
 
 <a id="diagnoses"></a>
+
 ## 9. Диагнозы — `diagnoses` (`Accepted`)
 
 ### 9.1. Назначение и кейсы
@@ -584,7 +599,13 @@ CHECK (btrim(title) <> '')
   WHERE deleted_at IS NULL AND created_encounter_id IS NOT NULL
 ```
 
+- `(organization_id, patient_id, status, updated_at DESC, id)` — список
+  актуальных диагнозов пациента с фильтром по статусу, новые изменения первыми.
+- `(organization_id, created_encounter_id)` — поиск диагнозов, созданных во
+  время конкретного приёма; строки без encounter в индекс не входят.
+
 <a id="diagnosis-history"></a>
+
 ## 10. История диагнозов — `diagnosis_history` (`Accepted` core, tenant columns `Proposed`)
 
 ### 10.1. Назначение и кейсы
@@ -640,6 +661,10 @@ join с `diagnoses`, а БД не может запретить ссылку н�
   WHERE encounter_id IS NOT NULL
 ```
 
+- `(diagnosis_id, created_at, id)` — полная хронология одного диагноза.
+- `(encounter_id, created_at, id)` — изменения диагнозов, зафиксированные во
+  время конкретного приёма; события без encounter в индекс не входят.
+
 ### 10.5. Изменение title — `Open`
 
 Текущая история хранит `status/comment`, но не изменение `title`. Нужно выбрать:
@@ -651,6 +676,7 @@ join с `diagnoses`, а БД не может запретить ссылку н�
 Audit log не заменяет клиническую историю состояния.
 
 <a id="documents"></a>
+
 ## 11. Документы — `documents` (`Accepted`, кроме processing enum)
 
 ### 11.1. Назначение и кейсы
@@ -715,6 +741,16 @@ CHECK (size_bytes > 0)
   WHERE deleted_at IS NULL
 ```
 
+- `(organization_id, patient_id, document_date DESC NULLS LAST, id)` — список
+  документов пациента по дате самого документа; записи без даты идут последними.
+- `(organization_id, encounter_id)` — документы, прикреплённые к конкретному
+  приёму; документы без encounter в индекс не входят.
+- `(organization_id, processing_status, created_at, id)` — поиск документов в
+  конкретном техническом состоянии, например ожидающих обработки или
+  завершившихся ошибкой.
+
+Все три индекса содержат только неудалённые документы.
+
 ### 11.5. Metadata trust — `Open`
 
 Browser MIME и размер не являются доверенными. Нужно подтвердить один вариант:
@@ -735,6 +771,7 @@ actual_size_bytes bigint nullable
 явной allowlist.
 
 <a id="lab-reports"></a>
+
 ## 12. Лабораторные исследования — `lab_reports` (core `Accepted`, lifecycle `Open`)
 
 ### 12.1. Назначение и кейсы
@@ -783,6 +820,11 @@ CHECK (
   WHERE document_id IS NOT NULL
 ```
 
+- `(organization_id, patient_id, collected_at DESC NULLS LAST, id)` — история
+  лабораторных исследований пациента по времени забора материала.
+- `(organization_id, document_id)` — поиск исследований, извлечённых из
+  конкретного документа; ручные исследования без документа в индекс не входят.
+
 ### 12.5. Открытые поля
 
 Требуется решить необходимость:
@@ -806,6 +848,7 @@ CHECK (
 3. добавить `time_precision: date | datetime`.
 
 <a id="observations"></a>
+
 ## 13. Лабораторные результаты — `observations` (core `Accepted`, fidelity fields `Proposed`)
 
 ### 13.1. Назначение и кейсы
@@ -885,7 +928,10 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 (lab_report_id, id)
 ```
 
-Первый индекс является основным для графика динамики.
+- `(organization_id, patient_id, indicator_id, measured_at DESC, id)` — значения
+  одного показателя пациента в хронологическом порядке; основной индекс для
+  графика динамики.
+- `(lab_report_id, id)` — все показатели, входящие в один лабораторный бланк.
 
 ### 13.6. Исправления и повторная обработка — `Open`
 
@@ -900,6 +946,7 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 перезаписывание медицинского результата не допускается.
 
 <a id="indicators"></a>
+
 ## 14. Справочник показателей — `indicators` (минимальное ядро `Accepted`)
 
 ### 14.1. Назначение
@@ -924,6 +971,12 @@ CHECK (btrim(name) <> '')
 INDEX (lower(name))
 ```
 
+- `UNIQUE (code)` гарантирует уникальность внутреннего кода и одновременно
+  создаёт индекс для поиска indicator по коду.
+- `INDEX (lower(name))` ускоряет регистронезависимый поиск справочного
+  показателя по его основному названию. Поиск вариантов названий выполняется
+  через `indicator_aliases`.
+
 ### 14.4. Граница идентичности — `Open`
 
 Для некоторых анализов одного аналита недостаточно: кровь, моча и другие
@@ -932,6 +985,7 @@ specimen/system не всегда должны объединяться на о�
 сливать неоднозначные показатели.
 
 <a id="indicator-aliases"></a>
+
 ## 15. Варианты названий показателей — `indicator_aliases` (`Proposed` для MVP normalization)
 
 ### 15.1. Назначение
@@ -958,6 +1012,12 @@ UNIQUE (indicator_id, normalized_alias)
 INDEX (normalized_alias)
 ```
 
+- `UNIQUE (indicator_id, normalized_alias)` не позволяет дважды добавить один
+  и тот же нормализованный alias одному indicator и создаёт соответствующий
+  уникальный индекс.
+- `INDEX (normalized_alias)` находит всех кандидатов indicator по входному
+  нормализованному названию; результат может содержать больше одного кандидата.
+
 `normalized_alias` не делается глобально unique: одно имя может оказаться
 неоднозначным. Несколько кандидатов требуют контекста или ручной проверки, а не
 случайного выбора.
@@ -965,6 +1025,7 @@ INDEX (normalized_alias)
 Tenant-specific aliases отложены до реального use case.
 
 <a id="units"></a>
+
 ## 16. Единицы измерения — `units`, `indicator_units` (`Deferred`)
 
 До нормализации единиц observation хранит исходный `unit text`.
@@ -992,6 +1053,7 @@ UCUM/LOINC mappings лучше хранить отдельными внешни�
 внутренние `code` зависимыми от внешнего справочника.
 
 <a id="medical-orders"></a>
+
 ## 17. Назначения — `medical_orders` (`Accepted`)
 
 ### 17.1. Назначение и кейсы
@@ -1047,6 +1109,16 @@ CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date)
   WHERE deleted_at IS NULL AND encounter_id IS NOT NULL
 ```
 
+- `(organization_id, patient_id, created_at DESC, id)` — все назначения в
+  карточке пациента и patient timeline, новые первыми.
+- `(organization_id, patient_id, status, due_date, id)` — назначения пациента
+  определённого статуса, отсортированные по сроку; основной кейс — активные и
+  ближайшие назначения.
+- `(organization_id, encounter_id)` — назначения, созданные в рамках
+  конкретного приёма; назначения из карточки пациента в индекс не входят.
+
+Все три индекса содержат только неудалённые назначения.
+
 ### 17.5. История назначения — `Open`
 
 `medical_order_notes` не сохраняет изменение `status`, `title` и
@@ -1059,6 +1131,7 @@ CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date)
 Также для `completed` пока отсутствует `completed_at`.
 
 <a id="medical-order-notes"></a>
+
 ## 18. Заметки по назначениям — `medical_order_notes` (core `Accepted`, tenant columns `Proposed`)
 
 ### 18.1. Назначение и кейсы
@@ -1109,7 +1182,12 @@ CHECK (btrim(text) <> '')
   WHERE encounter_id IS NOT NULL
 ```
 
+- `(medical_order_id, created_at, id)` — хронология заметок одного назначения.
+- `(encounter_id, created_at, id)` — заметки по назначениям, созданные во время
+  конкретного приёма; заметки без encounter в индекс не входят.
+
 <a id="document-deletion"></a>
+
 ## 19. Удаление документа и производные медицинские данные — `Open`
 
 Варианты:
@@ -1131,6 +1209,7 @@ CHECK (btrim(text) <> '')
 определённые default filters.
 
 <a id="timeline"></a>
+
 ## 20. Таймлайн пациента (timeline) — `Accepted` как read model
 
 Отдельная таблица timeline на текущем этапе не создаётся.
@@ -1155,6 +1234,7 @@ lab_reports.collected_at / reported_at / created_at
 model, а не физическим удалением одного события.
 
 <a id="encounter-list"></a>
+
 ## 21. Глобальный список приёмов (`encounters`)
 
 Основной источник — `encounters`.
@@ -1176,6 +1256,7 @@ ORDER BY started_at DESC, id DESC
 Рекомендуется keyset pagination по `(started_at, id)`, а не глубокий `OFFSET`.
 
 <a id="async-processing"></a>
+
 ## 22. Поддержка асинхронной обработки документов
 
 ### 22.1. Исходящие события — `outbox_events` (обязательно по Accepted ADR, exact schema `Proposed`)
@@ -1211,6 +1292,10 @@ OCR-текст и медицинские значения.
   WHERE published_at IS NULL
 ```
 
+Назначение: быстро выбирать ещё не опубликованные события, которые уже можно
+отправлять, в порядке `available_at`, а затем `created_at`. Уже опубликованные
+события в индекс не входят.
+
 ### 22.2. Задания обработки документов — `document_processing_jobs` (необходимость `Accepted`, schema `Open`)
 
 At-least-once delivery требует устойчивой идемпотентности по `message_id` и
@@ -1237,6 +1322,7 @@ document_processing_jobs
 contract. Медицинские значения и OCR text в error fields не записываются.
 
 <a id="audit-events"></a>
+
 ## 23. События аудита — `audit_events` (обязательно до production, exact schema `Proposed`)
 
 Audit log отделён от application logs и является append-only control.
@@ -1267,6 +1353,7 @@ Audit фиксирует факт и технический контекст д�
 диагнозы, OCR text или лабораторные значения без отдельного обоснования.
 
 <a id="reference-ranges"></a>
+
 ## 24. Референсные диапазоны — `reference_ranges` (`Deferred`)
 
 На MVP reference range сохраняется snapshot-полями observation:
@@ -1290,6 +1377,7 @@ Snapshot на observation всё равно сохраняется: послед
 справочника не должно менять историческую интерпретацию исходного бланка.
 
 <a id="mvp"></a>
+
 ## 25. Что обязательно для MVP
 
 ### 25.1. Уже `Accepted`
@@ -1323,6 +1411,7 @@ Snapshot на observation всё равно сохраняется: послед
 - поведение derived data при удалении документа.
 
 <a id="later"></a>
+
 ## 26. Что лучше добавить позже
 
 - нормализованный справочник units и conversions;
@@ -1341,6 +1430,7 @@ Snapshot на observation всё равно сохраняется: послед
 - структурированные raw-extraction таблицы; крупные OCR artifacts остаются в S3.
 
 <a id="open-decisions"></a>
+
 ## 27. Реестр открытых решений
 
 | ID     | Решение                                              | Рекомендуемый следующий блок |
@@ -1361,22 +1451,3 @@ Snapshot на observation всё равно сохраняется: послед
 | DB-014 | Exact outbox/job/audit schemas.                      | Async/Audit                  |
 
 <a id="review-order"></a>
-## 28. Рекомендуемый порядок проверки
-
-1. Общие правила, tenancy, soft delete и FK.
-2. `patients`.
-3. `encounters`.
-4. `diagnoses` и `diagnosis_history`.
-5. `documents` и processing lifecycle.
-6. `lab_reports`, `observations`, `indicators`, aliases и units.
-7. `medical_orders` и notes/history.
-8. Timeline и query indexes.
-9. Outbox, processing jobs и audit.
-10. Финальная сверка MVP/deferred и только затем реализация Drizzle schema.
-
-<a id="review-log"></a>
-## 29. Журнал подтверждения блоков
-
-| Дата       | Блок            | Результат                            | Связанный ADR/комментарий     |
-| ---------- | --------------- | ------------------------------------ | ----------------------------- |
-| 2026-09-18 | Начальный draft | Создан; требуется поэтапная проверка | Без изменений кода и миграций |
