@@ -33,7 +33,7 @@
 - [7. Пациенты — `patients`](#patients)
 - [8. Приёмы — `encounters`](#encounters)
 - [9. Диагнозы — `diagnoses`](#diagnoses)
-- [10. История диагнозов — `diagnosis_history`](#diagnosis-history)
+- [10. Изменения пациента — `patient_change_events`](#patient-change-events)
 - [11. Документы — `documents`](#documents)
 - [12. Лабораторные исследования — `lab_reports`](#lab-reports)
 - [13. Лабораторные результаты — `observations`](#observations)
@@ -129,17 +129,69 @@
 
 ```text
 patients       UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 encounters     UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 encounters     UNIQUE (organization_id, patient_id, id)
+```
+
+Цель FK, проверяющего совпадение организации, пациента и записи.
+
+```text
 diagnoses      UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 diagnoses      UNIQUE (organization_id, patient_id, id)
+```
+
+Цель FK, проверяющего совпадение организации, пациента и записи.
+
+```text
 documents      UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 documents      UNIQUE (organization_id, patient_id, id)
+```
+
+Цель FK, проверяющего совпадение организации, пациента и записи.
+
+```text
 lab_reports    UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 lab_reports    UNIQUE (organization_id, patient_id, id)
+```
+
+Цель FK, проверяющего совпадение организации, пациента и записи.
+
+```text
 medical_orders UNIQUE (organization_id, id)
+```
+
+Цель FK, проверяющего совпадение организации и записи.
+
+```text
 medical_orders UNIQUE (organization_id, patient_id, id)
 ```
+
+Цель FK, проверяющего совпадение организации, пациента и записи.
 
 Глобальный UUID уже уникален. Эти дополнительные constraints нужны как targets
 для составных FK и для проверки принадлежности связанных строк одному tenant и
@@ -163,7 +215,7 @@ deleted_at IS NULL
 
 Append-only таблицы не имеют soft delete:
 
-- `diagnosis_history`;
+- `patient_change_events` (предлагаемая таблица);
 - `medical_order_notes`;
 - `audit_events`;
 - `outbox_events`.
@@ -198,16 +250,18 @@ organizations
  └── patients
       ├── encounters
       ├── diagnoses
-      │    └── diagnosis_history
       ├── documents
       │    └── lab_reports
       │         └── observations ─── indicators
       └── medical_orders
            └── medical_order_notes
 
+patients
+ └── patient_change_events (Proposed)
+
 encounters являются необязательным контекстом для:
 - diagnoses.created_encounter_id
-- diagnosis_history.encounter_id
+- patient_change_events.encounter_id (Proposed)
 - documents.encounter_id
 - medical_orders.encounter_id
 - medical_order_notes.encounter_id
@@ -226,7 +280,7 @@ Encounter не владеет всей медицинской историей. 
 | `patients`                 | Пациенты                             | Основная таблица.                                       |
 | `encounters`               | Приёмы                               | Основная таблица.                                       |
 | `diagnoses`                | Диагнозы                             | Текущее состояние.                                      |
-| `diagnosis_history`        | История диагнозов                    | Append-only события.                                    |
+| `patient_change_events`    | Изменения пациента                   | Предлагаемая общая append-only история.                 |
 | `documents`                | Документы                            | Метаданные файлов.                                      |
 | `lab_reports`              | Лабораторные исследования (бланки)   | Группа результатов.                                     |
 | `observations`             | Лабораторные результаты (показатели) | Отдельные значения.                                     |
@@ -370,12 +424,21 @@ memberships     # участие пользователя в организац�
   organization_id uuid FK -> organizations.id
   user_id uuid FK -> users.id
   status active | inactive  # действует | прекращено
-  UNIQUE (organization_id, user_id)
 ```
+
+```text
+UNIQUE (organization_id, user_id)
+```
+
+Один пользователь имеет одну membership-запись в конкретной организации.
 
 TODO: нужно обсудить пояснить
 
-`doctor_id`, `created_by` и `uploaded_by` сейчас означают `users.id`.
+`doctor_id` в медицинских таблицах ссылается на `users.id`: в `encounters`
+это врач приёма, в остальных таблицах с полем авторства — врач, создавший запись
+или инициировавший загрузку. Автор создания не меняется при редактировании.
+В техническом аудите `actor_user_id` сохраняется для любого пользователя или
+системного действия.
 
 ### 6.2. Actor constraint — `Proposed`
 
@@ -420,19 +483,24 @@ Current-state карточка пациента внутри организац�
 
 ```text
 PRIMARY KEY (id)
+```
+
+Уникальный идентификатор пациента.
+
+```text
 FOREIGN KEY (organization_id) REFERENCES organizations(id)
+```
+
+Пациент принадлежит существующей организации.
+
+```text
 CHECK (btrim(full_name) <> '')
 ```
 
-Не добавляются:
+ФИО не может быть пустым или состоять только из пробелов.
 
-- `UNIQUE (phone)`;
-- `UNIQUE (email)`;
-- уникальность по ФИО и дате рождения.
-
+Не добавляются UNIQUE по телефону, email или сочетанию ФИО и даты рождения.
 Проверка реалистичности даты рождения и форматов контактов выполняется на входе.
-Constraint с `current_date` не фиксируется, чтобы CHECK не зависел от текущего
-времени.
 
 ### 7.4. Индексы — `Accepted`
 
@@ -441,8 +509,7 @@ Constraint с `current_date` не фиксируется, чтобы CHECK не 
   WHERE deleted_at IS NULL
 ```
 
-Назначение: список неудалённых пациентов выбранной организации в порядке от
-новых к старым; `id` обеспечивает стабильную сортировку и keyset pagination.
+Список неудалённых пациентов организации, новые первыми; `id` обеспечивает стабильную сортировку.
 
 <a id="encounters"></a>
 
@@ -488,19 +555,29 @@ Constraint с `current_date` не фиксируется, чтобы CHECK не 
 
 ```text
 PRIMARY KEY (id)
+```
 
+Уникальный идентификатор приёма.
+
+```text
 FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
+```
 
+Пациент приёма принадлежит той же организации (`Proposed`, раздел 3.3).
+
+```text
 FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)
+```
 
+Врач имеет membership в организации приёма (`Proposed`); активность и права проверяет приложение.
+
+```text
 CHECK (completed_at IS NULL OR completed_at >= started_at)
 ```
 
-Составные FK обеспечивают принадлежность пациента и врача организации приёма
-(`Proposed`, см. раздел 3.3). Активность membership, права врача и отсутствие
-soft delete у пациента проверяются приложением.
+Время завершения не может быть раньше начала.
 
 Constraint статуса и времени завершения — `Accepted`:
 
@@ -512,31 +589,28 @@ CHECK (
 )
 ```
 
-У завершённого приёма `completed_at` обязателен, у черновика — `NULL`.
-`status` и `completed_at` обновляются одновременно.
-Если `completed_at` заполнен, он не может быть раньше `started_at`.
-
-`deleted_at` от статуса не зависит: soft delete завершённого приёма не должен
-сбрасывать `status` или `completed_at`.
+У `completed` время завершения обязательно, у `draft` — `NULL`.
+Статус и время завершения обновляются одновременно.
+Soft delete не сбрасывает `status` и `completed_at`.
 
 ### 8.4. Индексы — `Proposed`
 
 ```text
 (organization_id, doctor_id, started_at DESC, id DESC)
   WHERE deleted_at IS NULL
+```
 
+Неудалённые приёмы конкретного врача по всем пациентам, новые первыми.
+
+```text
 (organization_id, patient_id, started_at DESC, id DESC)
   WHERE deleted_at IS NULL
 ```
 
-- `(organization_id, doctor_id, started_at DESC, id DESC)` — все приёмы
-  конкретного врача по всем пациентам, новые первыми.
-- `(organization_id, patient_id, started_at DESC, id DESC)` — история приёмов
-  конкретного пациента, новые первыми.
+Неудалённые приёмы конкретного пациента, новые первыми.
 
-Оба индекса содержат только неудалённые приёмы. `id DESC` задаёт стабильный
-порядок при одинаковом времени и совпадает с сортировкой списков. Фильтры по
-дате и статусу остаются возможными; отдельный индекс по статусу сейчас не нужен.
+`id DESC` соответствует сортировке списков. Отдельные индексы для статуса и
+списка всей организации сейчас не создаются.
 
 <a id="encounter-lifecycle"></a>
 
@@ -566,7 +640,7 @@ CHECK (
 | `title`                | `text`             |   no | Название диагноза без обязательного ICD.         |
 | `status`               | `diagnosis_status` |   no | Текущее состояние.                               |
 | `comment`              | `text`             |  yes | Комментарий текущего состояния.                  |
-| `created_by`           | `uuid`             |   no | Пользователь, создавший диагноз.                 |
+| `doctor_id`            | `uuid`             |   no | Врач, создавший диагноз.                         |
 | `created_at`           | `timestamptz`      |   no | Время создания.                                  |
 | `updated_at`           | `timestamptz`      |   no | Время изменения current state.                   |
 | `deleted_at`           | `timestamptz`      |  yes | Soft delete.                                     |
@@ -576,101 +650,119 @@ CHECK (
 ```text
 FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
+```
 
+Диагноз принадлежит пациенту той же организации.
+
+```text
 FOREIGN KEY (organization_id, patient_id, created_encounter_id)
   REFERENCES encounters(organization_id, patient_id, id)
+```
 
-FOREIGN KEY (organization_id, created_by)
+Если указан приём создания, он принадлежит тому же пациенту и организации.
+
+```text
+FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)        # Proposed
+```
 
+Врач — автор диагноза имеет membership в его организации (`Proposed`).
+
+```text
 CHECK (btrim(title) <> '')
 ```
+
+Название диагноза не может быть пустым или состоять только из пробелов.
 
 ### 9.4. Индексы — `Proposed`
 
 ```text
 (organization_id, patient_id, status, updated_at DESC, id)
   WHERE deleted_at IS NULL
+```
 
+Неудалённые диагнозы пациента с фильтром по статусу, последние изменения первыми.
+
+```text
 (organization_id, created_encounter_id)
   WHERE deleted_at IS NULL AND created_encounter_id IS NOT NULL
 ```
 
-- `(organization_id, patient_id, status, updated_at DESC, id)` — список
-  актуальных диагнозов пациента с фильтром по статусу, новые изменения первыми.
-- `(organization_id, created_encounter_id)` — поиск диагнозов, созданных во
-  время конкретного приёма; строки без encounter в индекс не входят.
+Неудалённые диагнозы, созданные во время указанного приёма.
 
-<a id="diagnosis-history"></a>
+<a id="patient-change-events"></a>
 
-## 10. История диагнозов — `diagnosis_history` (`Accepted` core, tenant columns `Proposed`)
+## 10. Изменения пациента — `patient_change_events` (`Proposed`)
 
-### 10.1. Назначение и кейсы
+### 10.1. Назначение
 
-Append-only история состояний диагноза. Создание диагноза и первая history row
-происходят в одной транзакции. Каждая смена состояния обновляет `diagnoses` и
-добавляет новую history row в той же транзакции.
+Для значимых изменений
+медицинских данных предлагается единая append-only таблица пациента.
 
-Пример:
+Изменение предметной записи и добавление события выполняются в одной
+транзакции. Событие сохраняет автора, время, объект и изменённые значения.
+История изменений является медицинскими данными и отделена от технического
+`audit_events`.
+
+### 10.2. Предлагаемые поля
+
+| Поле              | Тип           | Null | Назначение                                                               |
+| ----------------- | ------------- | ---: | ------------------------------------------------------------------------ |
+| `id`              | `uuid`        |   no | Идентификатор события.                                                   |
+| `organization_id` | `uuid`        |   no | Организация пациента.                                                    |
+| `patient_id`      | `uuid`        |   no | Пациент, к которому относится изменение.                                 |
+| `doctor_id`       | `uuid`        |  yes | Автор изменения; правила системных событий требуют решения.              |
+| `encounter_id`    | `uuid`        |  yes | Приём, в котором выполнено изменение.                                    |
+| `entity_type`     | `text`        |   no | Тип изменённой сущности; допустимые значения ещё не утверждены.          |
+| `entity_id`       | `uuid`        |   no | Идентификатор изменённой записи.                                         |
+| `action`          | `text`        |   no | Создание, изменение, удаление или восстановление; набор требует решения. |
+| `changes`         | `jsonb`       |   no | Изменённые поля с прежними и новыми значениями.                          |
+| `created_at`      | `timestamptz` |   no | Время события.                                                           |
+
+`changes` — ограниченный versioned формат изменений, а не замена медицинских
+таблиц. Для диагноза он должен сохранять изменения `title`, `status` и
+`comment`. Правила для остальных сущностей, системных событий и исправлений
+истории — `Open`.
+
+### 10.3. Предлагаемые связи и ограничения
 
 ```text
-12.01 suspected  "Повышен ТТГ"
-03.02 confirmed  "Подтверждено повторными анализами"
-18.08 resolved
+FOREIGN KEY (organization_id, patient_id)
+  REFERENCES patients(organization_id, id)
 ```
 
-### 10.2. Поля
-
-| Поле              | Тип                | Null | Статус   | Назначение                                 |
-| ----------------- | ------------------ | ---: | -------- | ------------------------------------------ |
-| `id`              | `uuid`             |   no | Accepted | Primary key.                               |
-| `organization_id` | `uuid`             |   no | Proposed | Прямая tenant ownership.                   |
-| `patient_id`      | `uuid`             |   no | Proposed | Защита связи с encounter другого пациента. |
-| `diagnosis_id`    | `uuid`             |   no | Accepted | Диагноз.                                   |
-| `encounter_id`    | `uuid`             |  yes | Accepted | Приём, в котором зафиксировано изменение.  |
-| `status`          | `diagnosis_status` |   no | Accepted | Новый status после изменения.              |
-| `comment`         | `text`             |  yes | Accepted | Комментарий к этому состоянию.             |
-| `created_by`      | `uuid`             |   no | Accepted | Actor изменения.                           |
-| `created_at`      | `timestamptz`      |   no | Accepted | Время события.                             |
-
-### 10.3. Рекомендуемые связи
+Событие принадлежит существующему пациенту в той же организации.
 
 ```text
-FOREIGN KEY (organization_id, patient_id, diagnosis_id)
-  REFERENCES diagnoses(organization_id, patient_id, id)
-
 FOREIGN KEY (organization_id, patient_id, encounter_id)
   REFERENCES encounters(organization_id, patient_id, id)
+```
 
-FOREIGN KEY (organization_id, created_by)
+Если указан приём, он относится к тому же пациенту и организации.
+
+```text
+FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)
 ```
 
-Без `organization_id` и `patient_id` tenant isolation требует обязательного
-join с `diagnoses`, а БД не может запретить ссылку на encounter другого пациента.
+Если указан врач, он имеет membership в организации события.
 
-### 10.4. Индексы — `Proposed`
+`entity_id` не имеет универсального FK на разные таблицы. Принадлежность
+целевой записи пациенту и организации проверяется приложением.
+
+### 10.4. Предлагаемые индексы
 
 ```text
-(diagnosis_id, created_at, id)
-
-(encounter_id, created_at, id)
-  WHERE encounter_id IS NOT NULL
+(organization_id, patient_id, created_at DESC, id DESC)
 ```
 
-- `(diagnosis_id, created_at, id)` — полная хронология одного диагноза.
-- `(encounter_id, created_at, id)` — изменения диагнозов, зафиксированные во
-  время конкретного приёма; события без encounter в индекс не входят.
+Общая история изменений пациента, новые события первыми.
 
-### 10.5. Изменение title — `Open`
+```text
+(organization_id, patient_id, entity_type, entity_id, created_at DESC, id DESC)
+```
 
-Текущая история хранит `status/comment`, но не изменение `title`. Нужно выбрать:
-
-1. `title` неизменяем после создания;
-2. добавить `title` в snapshot каждой history row;
-3. считать таблицу только историей статусов и завести отдельную модель revisions.
-
-Audit log не заменяет клиническую историю состояния.
+История одной записи, например конкретного диагноза.
 
 <a id="documents"></a>
 
@@ -699,7 +791,7 @@ Audit log не заменяет клиническую историю состо
 | `size_bytes`        | `bigint`        |   no | Размер файла в байтах.                          |
 | `processing_status` | enum            |   no | Техническое состояние upload/processing.        |
 | `comment`           | `text`          |  yes | Пользовательский комментарий.                   |
-| `uploaded_by`       | `uuid`          |   no | Пользователь, инициировавший upload.            |
+| `doctor_id`         | `uuid`          |   no | Врач, инициировавший загрузку.                  |
 | `created_at`        | `timestamptz`   |   no | Создание DB record до upload.                   |
 | `updated_at`        | `timestamptz`   |   no | Последнее изменение current state.              |
 | `deleted_at`        | `timestamptz`   |  yes | Soft delete.                                    |
@@ -709,44 +801,76 @@ Audit log не заменяет клиническую историю состо
 ```text
 FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
+```
 
+Документ принадлежит пациенту той же организации.
+
+```text
 FOREIGN KEY (organization_id, patient_id, encounter_id)
   REFERENCES encounters(organization_id, patient_id, id)
+```
 
-FOREIGN KEY (organization_id, uploaded_by)
+Если указан приём, он принадлежит тому же пациенту и организации.
+
+```text
+FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)        # Proposed
+```
 
+Врач, инициировавший загрузку, имеет membership в организации документа (`Proposed`).
+
+```text
 UNIQUE (object_key)
+```
+
+S3 key уникален и не переиспользуется после soft delete.
+
+```text
 CHECK (btrim(title) <> '')
+```
+
+Название документа не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (btrim(object_key) <> '')
+```
+
+S3 key не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (btrim(original_filename) <> '')
+```
+
+Исходное имя файла не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (size_bytes > 0)
 ```
 
-`object_key` не переиспользуется после soft delete.
+Размер файла должен быть положительным.
 
 ### 11.4. Индексы — `Proposed`
 
 ```text
 (organization_id, patient_id, document_date DESC NULLS LAST, id)
   WHERE deleted_at IS NULL
+```
 
+Неудалённые документы пациента по дате документа, новые первыми; без даты — последними.
+
+```text
 (organization_id, encounter_id)
   WHERE deleted_at IS NULL AND encounter_id IS NOT NULL
+```
 
+Неудалённые документы конкретного приёма; документы без приёма исключены.
+
+```text
 (organization_id, processing_status, created_at, id)
   WHERE deleted_at IS NULL
 ```
 
-- `(organization_id, patient_id, document_date DESC NULLS LAST, id)` — список
-  документов пациента по дате самого документа; записи без даты идут последними.
-- `(organization_id, encounter_id)` — документы, прикреплённые к конкретному
-  приёму; документы без encounter в индекс не входят.
-- `(organization_id, processing_status, created_at, id)` — поиск документов в
-  конкретном техническом состоянии, например ожидающих обработки или
-  завершившихся ошибкой.
-
-Все три индекса содержат только неудалённые документы.
+Неудалённые документы организации в выбранном состоянии обработки, по времени создания.
 
 ### 11.5. Metadata trust — `Open`
 
@@ -797,10 +921,18 @@ actual_size_bytes bigint nullable
 ```text
 FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
+```
 
+Исследование принадлежит пациенту той же организации.
+
+```text
 FOREIGN KEY (organization_id, patient_id, document_id)
   REFERENCES documents(organization_id, patient_id, id)
+```
 
+Если указан документ, он принадлежит тому же пациенту и организации.
+
+```text
 CHECK (
   collected_at IS NULL
   OR reported_at IS NULL
@@ -808,26 +940,29 @@ CHECK (
 )
 ```
 
+Если обе даты известны, выдача результата не может быть раньше забора материала.
+
 ### 12.4. Индексы — `Proposed`
 
 ```text
 (organization_id, patient_id, collected_at DESC NULLS LAST, id)
+```
 
+Исследования пациента по времени забора материала, новые первыми; без времени — последними.
+
+```text
 (organization_id, document_id)
   WHERE document_id IS NOT NULL
 ```
 
-- `(organization_id, patient_id, collected_at DESC NULLS LAST, id)` — история
-  лабораторных исследований пациента по времени забора материала.
-- `(organization_id, document_id)` — поиск исследований, извлечённых из
-  конкретного документа; ручные исследования без документа в индекс не входят.
+Исследования, извлечённые из конкретного документа; записи без документа исключены.
 
 ### 12.5. Открытые поля
 
 Требуется решить необходимость:
 
 - `source_type`: `document | manual | import`;
-- `created_by` для ручного ввода;
+- `doctor_id` для ручного ввода;
 - `verification_status`: `unverified | verified | corrected`;
 - `updated_at` либо immutable revision model;
 - `processing_job_id` или другой provenance до конкретной попытки extraction.
@@ -883,27 +1018,42 @@ item до нормализации.
 ```text
 FOREIGN KEY (organization_id, patient_id, lab_report_id)
   REFERENCES lab_reports(organization_id, patient_id, id)
+```
 
+Результат относится к исследованию того же пациента и организации.
+
+```text
 FOREIGN KEY (indicator_id)
   REFERENCES indicators(id)
+```
 
+Показатель существует в нормализованном справочнике.
+
+```text
 CHECK (
   (value_numeric IS NOT NULL AND value_text IS NULL)
   OR
   (value_numeric IS NULL AND value_text IS NOT NULL)
 )
+```
 
+Заполнено ровно одно из `value_numeric` и `value_text` (`Proposed`).
+
+```text
 CHECK (
   reference_min IS NULL
   OR reference_max IS NULL
   OR reference_min <= reference_max
 )
+```
 
+Если обе референсные границы указаны, нижняя не превышает верхнюю.
+
+```text
 CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 ```
 
-Правило XOR между numeric/text — `Proposed`: нужно подтвердить, существуют ли
-реальные кейсы, где одно наблюдение должно иметь обе интерпретации.
+Оператор сравнения разрешён только для числового результата.
 
 ### 13.4. Семантика значений — `Proposed`
 
@@ -921,14 +1071,15 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 
 ```text
 (organization_id, patient_id, indicator_id, measured_at DESC, id)
+```
 
+Значения одного показателя пациента по времени измерения; основной индекс графика динамики.
+
+```text
 (lab_report_id, id)
 ```
 
-- `(organization_id, patient_id, indicator_id, measured_at DESC, id)` — значения
-  одного показателя пациента в хронологическом порядке; основной индекс для
-  графика динамики.
-- `(lab_report_id, id)` — все показатели, входящие в один лабораторный бланк.
+Все результаты одного лабораторного исследования.
 
 ### 13.6. Исправления и повторная обработка — `Open`
 
@@ -963,16 +1114,27 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 
 ```text
 UNIQUE (code)
+```
+
+Внутренний код уникален; создаваемый UNIQUE индекс обслуживает поиск по коду.
+
+```text
 CHECK (btrim(code) <> '')
+```
+
+Код не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (btrim(name) <> '')
+```
+
+Название не может быть пустым или состоять только из пробелов.
+
+```text
 INDEX (lower(name))
 ```
 
-- `UNIQUE (code)` гарантирует уникальность внутреннего кода и одновременно
-  создаёт индекс для поиска indicator по коду.
-- `INDEX (lower(name))` ускоряет регистронезависимый поиск справочного
-  показателя по его основному названию. Поиск вариантов названий выполняется
-  через `indicator_aliases`.
+Регистронезависимый поиск по точному основному названию; варианты названий ищутся через aliases.
 
 ### 14.4. Граница идентичности — `Open`
 
@@ -1004,22 +1166,30 @@ created_at timestamptz
 
 ```text
 CHECK (btrim(alias) <> '')
+```
+
+Alias не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (btrim(normalized_alias) <> '')
+```
+
+Нормализованный alias не может быть пустым или состоять только из пробелов.
+
+```text
 UNIQUE (indicator_id, normalized_alias)
+```
+
+Один нормализованный alias не повторяется у одного indicator.
+
+```text
 INDEX (normalized_alias)
 ```
 
-- `UNIQUE (indicator_id, normalized_alias)` не позволяет дважды добавить один
-  и тот же нормализованный alias одному indicator и создаёт соответствующий
-  уникальный индекс.
-- `INDEX (normalized_alias)` находит всех кандидатов indicator по входному
-  нормализованному названию; результат может содержать больше одного кандидата.
+Поиск всех кандидатов indicator по нормализованному входному названию.
 
-`normalized_alias` не делается глобально unique: одно имя может оказаться
-неоднозначным. Несколько кандидатов требуют контекста или ручной проверки, а не
-случайного выбора.
-
-Tenant-specific aliases отложены до реального use case.
+Одинаковый alias у разных indicators допустим; неоднозначность требует
+контекста или ручной проверки. Tenant-specific aliases отложены.
 
 <a id="units"></a>
 
@@ -1072,7 +1242,7 @@ UCUM/LOINC mappings лучше хранить отдельными внешни�
 | `status`          | `medical_order_status` |   no | Текущее состояние.                   |
 | `start_date`      | `date`                 |  yes | Дата начала.                         |
 | `due_date`        | `date`                 |  yes | Плановая дата завершения/исполнения. |
-| `created_by`      | `uuid`                 |   no | Автор.                               |
+| `doctor_id`       | `uuid`                 |   no | Автор.                               |
 | `created_at`      | `timestamptz`          |   no | Время создания.                      |
 | `updated_at`      | `timestamptz`          |   no | Последнее изменение current state.   |
 | `deleted_at`      | `timestamptz`          |  yes | Soft delete.                         |
@@ -1082,46 +1252,65 @@ UCUM/LOINC mappings лучше хранить отдельными внешни�
 ```text
 FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
+```
 
+Назначение принадлежит пациенту той же организации.
+
+```text
 FOREIGN KEY (organization_id, patient_id, encounter_id)
   REFERENCES encounters(organization_id, patient_id, id)
+```
 
-FOREIGN KEY (organization_id, created_by)
+Если указан приём, он принадлежит тому же пациенту и организации.
+
+```text
+FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)        # Proposed
+```
 
+Врач — автор назначения имеет membership в его организации (`Proposed`).
+
+```text
 CHECK (btrim(title) <> '')
+```
+
+Название назначения не может быть пустым или состоять только из пробелов.
+
+```text
 CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date)
 ```
+
+Если обе даты указаны, срок исполнения не может быть раньше начала.
 
 ### 17.4. Индексы — `Proposed`
 
 ```text
 (organization_id, patient_id, created_at DESC, id)
   WHERE deleted_at IS NULL
+```
 
+Неудалённые назначения пациента, новые первыми.
+
+```text
 (organization_id, patient_id, status, due_date, id)
   WHERE deleted_at IS NULL
+```
 
+Неудалённые назначения пациента выбранного статуса по сроку исполнения.
+
+```text
 (organization_id, encounter_id)
   WHERE deleted_at IS NULL AND encounter_id IS NOT NULL
 ```
 
-- `(organization_id, patient_id, created_at DESC, id)` — все назначения в
-  карточке пациента и patient timeline, новые первыми.
-- `(organization_id, patient_id, status, due_date, id)` — назначения пациента
-  определённого статуса, отсортированные по сроку; основной кейс — активные и
-  ближайшие назначения.
-- `(organization_id, encounter_id)` — назначения, созданные в рамках
-  конкретного приёма; назначения из карточки пациента в индекс не входят.
-
-Все три индекса содержат только неудалённые назначения.
+Неудалённые назначения конкретного приёма; назначения без приёма исключены.
 
 ### 17.5. История назначения — `Open`
 
 `medical_order_notes` не сохраняет изменение `status`, `title` и
 `instructions`. До разрешения таких изменений нужно выбрать:
 
-1. добавить append-only `medical_order_history`;
+1. использовать предлагаемую общую `patient_change_events`;
 2. запретить изменение клинического содержания и создавать новую revision;
 3. считать audit достаточным, что не рекомендуется для медицинской истории.
 
@@ -1152,7 +1341,7 @@ comment не используется.
 | `medical_order_id` | `uuid`        |   no | Accepted | Назначение.                                |
 | `encounter_id`     | `uuid`        |  yes | Accepted | Encounter наблюдения.                      |
 | `text`             | `text`        |   no | Accepted | Текст наблюдения.                          |
-| `created_by`       | `uuid`        |   no | Accepted | Автор.                                     |
+| `doctor_id`        | `uuid`        |   no | Accepted | Автор.                                     |
 | `created_at`       | `timestamptz` |   no | Accepted | Время события.                             |
 
 ### 18.3. Рекомендуемые связи и constraints
@@ -1160,28 +1349,44 @@ comment не используется.
 ```text
 FOREIGN KEY (organization_id, patient_id, medical_order_id)
   REFERENCES medical_orders(organization_id, patient_id, id)
+```
 
+Заметка относится к назначению того же пациента и организации.
+
+```text
 FOREIGN KEY (organization_id, patient_id, encounter_id)
   REFERENCES encounters(organization_id, patient_id, id)
+```
 
-FOREIGN KEY (organization_id, created_by)
+Если указан приём, он принадлежит тому же пациенту и организации.
+
+```text
+FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)
+```
 
+Врач — автор заметки имеет membership в организации назначения.
+
+```text
 CHECK (btrim(text) <> '')
 ```
+
+Текст заметки не может быть пустым или состоять только из пробелов.
 
 ### 18.4. Индексы — `Proposed`
 
 ```text
 (medical_order_id, created_at, id)
+```
 
+Хронология заметок одного назначения.
+
+```text
 (encounter_id, created_at, id)
   WHERE encounter_id IS NOT NULL
 ```
 
-- `(medical_order_id, created_at, id)` — хронология заметок одного назначения.
-- `(encounter_id, created_at, id)` — заметки по назначениям, созданные во время
-  конкретного приёма; заметки без encounter в индекс не входят.
+Заметки по назначениям во время конкретного приёма; записи без приёма исключены.
 
 <a id="document-deletion"></a>
 
@@ -1216,7 +1421,7 @@ CHECK (btrim(text) <> '')
 ```text
 encounters.started_at
 documents.document_date / documents.created_at
-diagnosis_history.created_at
+patient_change_events.created_at (Proposed)
 medical_orders.created_at
 medical_order_notes.created_at
 lab_reports.collected_at / reported_at / created_at
@@ -1317,8 +1522,13 @@ document_processing_jobs
   finished_at timestamptz nullable
   error_code text nullable
 
-  UNIQUE (document_id, kind, attempt_number)
 ```
+
+```text
+UNIQUE (document_id, kind, attempt_number)
+```
+
+Номер попытки уникален для сочетания документа и типа задания.
 
 Точные статусы, retries и связь reprocessing проектируются вместе с RabbitMQ
 contract. Медицинские значения и OCR text в error fields не записываются.
@@ -1386,7 +1596,7 @@ Snapshot на observation всё равно сохраняется: послед
 
 - `patients`;
 - `encounters`;
-- `diagnoses` и `diagnosis_history`;
+- `diagnoses`;
 - `documents`;
 - `lab_reports`;
 - `observations`;
@@ -1406,7 +1616,7 @@ Snapshot на observation всё равно сохраняется: послед
 - полный document lifecycle enum из ADR;
 - `raw_value`, `value_operator`, `reference_text`, `source_flag`;
 - `indicator_aliases`;
-- историю изменения diagnosis title;
+- общую историю изменений пациента вместо отдельных history-таблиц;
 - историю изменения medical order;
 - модель исправления observations;
 - поведение derived data при удалении документа.
@@ -1434,18 +1644,18 @@ Snapshot на observation всё равно сохраняется: послед
 
 ## 27. Реестр открытых решений
 
-| ID     | Решение                                              | Рекомендуемый следующий блок |
-| ------ | ---------------------------------------------------- | ---------------------------- |
-| DB-001 | Составные tenant FK и tenant columns в history/note. | Tenant integrity             |
-| DB-002 | Финальный `document_processing_status`.              | Documents                    |
-| DB-006 | Изменяемость diagnosis title.                        | Diagnoses                    |
-| DB-007 | Declared и detected file metadata.                   | Documents                    |
-| DB-008 | Lab report source, verification и time precision.    | Laboratory                   |
-| DB-009 | Observation raw/reference/operator fields и XOR.     | Laboratory                   |
-| DB-010 | Observation correction/reprocessing model.           | Laboratory                   |
-| DB-011 | Indicator specimen/system boundary.                  | Indicators                   |
-| DB-012 | Medical order status/content history и completed_at. | Orders                       |
-| DB-013 | Derived data после soft delete документа.            | Documents/Laboratory         |
-| DB-014 | Exact outbox/job/audit schemas.                      | Async/Audit                  |
+| ID     | Решение                                               | Рекомендуемый следующий блок |
+| ------ | ----------------------------------------------------- | ---------------------------- |
+| DB-001 | Составные tenant FK и tenant columns в history/note.  | Tenant integrity             |
+| DB-002 | Финальный `document_processing_status`.               | Documents                    |
+| DB-006 | Формат и scope общей истории `patient_change_events`. | Patient history              |
+| DB-007 | Declared и detected file metadata.                    | Documents                    |
+| DB-008 | Lab report source, verification и time precision.     | Laboratory                   |
+| DB-009 | Observation raw/reference/operator fields и XOR.      | Laboratory                   |
+| DB-010 | Observation correction/reprocessing model.            | Laboratory                   |
+| DB-011 | Indicator specimen/system boundary.                   | Indicators                   |
+| DB-012 | Medical order status/content history и completed_at.  | Orders                       |
+| DB-013 | Derived data после soft delete документа.             | Documents/Laboratory         |
+| DB-014 | Exact outbox/job/audit schemas.                       | Async/Audit                  |
 
 <a id="review-order"></a>
