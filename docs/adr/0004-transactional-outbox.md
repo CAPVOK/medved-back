@@ -2,7 +2,7 @@
 
 ## Context
 
-Изменение `Document` в PostgreSQL и публикация задания в RabbitMQ — dual write. Если DB commit успешен, а publish нет, документ останется без задания. Retry HTTP-запроса не гарантирует исправление и может создать дубликаты.
+Создание задания обработки в PostgreSQL и публикация команды в RabbitMQ — dual write. Если DB commit успешен, а publish нет, задание не будет запущено. Retry HTTP-запроса не гарантирует исправление и может создать дубликаты.
 
 Надёжность требуется из-за границы систем, а не из-за высокой нагрузки.
 
@@ -11,6 +11,8 @@
 Включить transactional outbox в первый production-like document-processing slice.
 
 Business state и `outbox_event` создаются в одной PostgreSQL transaction. Отдельный publisher отправляет событие с RabbitMQ publisher confirms и только затем отмечает его доставленным. Неотправленные события повторяются с backoff.
+
+Для запуска OCR это создание задания и processing outbox event. Загрузка документа независима от обработки и не обязана создавать задание — [ADR-0008](0008-documents-independent-from-processing.md).
 
 Delivery остаётся at-least-once. Consumers идемпотентны по `messageId`/`jobId` и защищают side effects unique constraints или эквивалентом.
 
@@ -39,4 +41,4 @@ Delivery остаётся at-least-once. Consumers идемпотентны по
 
 ## Status
 
-Accepted — 2026-09-03. Обязательно в первом production-like document slice.
+Accepted — 2026-09-03. Обязательно в первом production-like document-processing slice. Граница загрузки и обработки уточнена 2026-10-04.

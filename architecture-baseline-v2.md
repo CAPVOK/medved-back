@@ -2,7 +2,7 @@
 
 > Статус: **канонический межрепозиторный baseline**.
 >
-> Актуализирован: 2026-09-03.
+> Актуализирован: 2026-10-04.
 >
 > Причины и альтернативы значимых решений хранятся в [ADR](docs/adr/).
 
@@ -42,12 +42,11 @@
 ```text
 Browser
    ├──── HTTPS ────► SvelteKit web
-   ├──── HTTPS ────► NestJS + Fastify API
-   │                       ├──── PostgreSQL
-   │                       ├──── S3-compatible storage
-   │                       └──── RabbitMQ ────► Python worker
-   │                              ◄──── result/error ─────┘
-   └──── pre-signed upload ────► S3 quarantine
+   └──── HTTPS ────► NestJS + Fastify API (включая файлы)
+                           ├──── PostgreSQL
+                           ├──── private S3-compatible storage
+                           └──── RabbitMQ ────► Python worker
+                                  ◄──── result/error ─────┘
 ```
 
 - SvelteKit отвечает за UI и SSR, но не владеет бизнес-логикой.
@@ -303,48 +302,39 @@ Authentication
 
 ---
 
-## 12. File upload и trust boundary
+## 12. File upload и доступ
 
 ### Accepted — [ADR-0003](docs/adr/0003-document-upload-quarantine.md)
 
-Browser загружает файл напрямую в private S3 по короткоживущему pre-signed URL. Постоянные S3 credentials browser не получает.
+Browser загружает, просматривает и скачивает документы через Nest API. Nest передаёт файлы потоком между browser и private S3, без загрузки файла целиком в память. Browser не получает S3 credentials или прямые ссылки на S3. Backend проверяет tenant membership, permission и resource policy перед каждой операцией.
 
-```text
-uploading
-  → uploaded / quarantined
-  → queued
-  → processing
-  → completed | rejected | failed
-```
+1. Nest проверяет доступ к пациенту и соответствие необязательного encounter тому же пациенту и tenant.
+2. Nest назначает случайные document ID и S3 key, определяет автора из authenticated context, ограничивает фактически принимаемый размер и потоково загружает файл в S3.
+3. После успешного сохранения объекта Nest регистрирует `Document` с фактическим `size_bytes` и заявленным `mime_type` (nullable). MIME не считается доказательством формата.
+4. После DB commit файл доступен через авторизованный backend endpoint независимо от OCR/extraction.
 
-Persisted state после upload называется `quarantined`; `uploaded` — факт перехода, а не доверенное состояние.
+У `Document` нет upload, validation или processing статусов. Ошибка загрузки возвращается в HTTP response без создания незавершённой строки документа. Выдача файла по умолчанию — attachment с безопасным Content-Type; активный непроверенный контент не отдаётся на origin приложения. Встроенный viewer требует отдельного ограничения поддерживаемых форматов и изоляции.
 
-1. Nest создаёт tenant-owned `Document` в `uploading` и случайный key в quarantine namespace.
-2. Nest выдаёт URL только для этого key с ограниченным TTL.
-3. Browser сообщает Nest о завершении upload.
-4. Nest server-side проверяет наличие объекта, ownership/key, заявленный размер и metadata.
-5. Nest через outbox ставит отдельное validation job; документ остаётся `quarantined`.
-6. Validation handler проверяет фактический размер, magic bytes, MIME/format и безопасное открытие файла без запуска OCR/extraction.
-7. После успешного validation result Nest переводит документ в `queued` и через outbox создаёт processing command.
-8. Только processing consumer запускает OCR/extraction и переводит документ в `processing`.
-9. Незавершённый или отклонённый объект истекает и удаляется по retention policy.
-
-До validation никакой pipeline не интерпретирует содержимое как доверенное. Download требует backend authorization и short-lived URL.
+Удаление документа выставляет `deleted_at` и запрещает новые запросы содержимого. Физическое удаление объекта выполняется надёжным фоновым заданием с retries по retention policy. PostgreSQL и S3 не имеют общей транзакции: прерванные загрузки, orphan objects и сбои DB commit требуют cleanup/reconciliation. Сроки хранения и судьба извлечённых медицинских данных определяются отдельно.
 
 ### Deferred
 
-Malware scanner не входит в первый slice. Quarantine boundary должна позволять добавить его без изменения внешнего upload flow.
+Отдельная проверка содержимого, quarantine lifecycle и malware scanner отложены. Файлы остаются недоверенными; наличие файла и MIME не гарантирует безопасность или пригодность для обработки.
 
 ---
 
 ## 13. Document processing и RabbitMQ
 
-### Accepted
+### Accepted — [ADR-0008](docs/adr/0008-documents-independent-from-processing.md)
 
+- Documents владеет хранением и доступом к файлам и не зависит от OCR/extraction capability.
+- OCR/extraction запускается отдельной операцией после регистрации документа. Задания, статусы, retries и результаты принадлежат processing capability; ошибка или отсутствие обработки не влияет на доступность исходного документа.
+- Processing использует публичный API/provider Documents для авторизованного доступа к исходному файлу. Documents не импортирует processing module.
 - Python выполняет OCR, table/entity extraction и формирует технический extraction result.
 - Python не владеет business rules и application domain model.
 - Python не читает и не пишет основную application PostgreSQL.
-- Node отправляет versioned validation/processing commands; Python возвращает versioned validation и processing result/failure.
+- Node отправляет versioned processing commands; Python возвращает versioned processing result/failure. Отдельного validation job нет.
+- Processing обрабатывает файл как недоверенный ввод; неподдерживаемый формат и ошибки разбора завершают задание ошибкой, не меняя документ.
 - Node валидирует результат и преобразует его в собственную domain model.
 - Файлы и крупные OCR/extraction artifacts остаются в S3.
 - RabbitMQ содержит identifiers, version/correlation metadata и ссылки, но не файлы и не крупный OCR text.
@@ -359,7 +349,7 @@ requestId, documentId, jobId, messageId, contractVersion
 
 ### Provisional
 
-Exchange/queue/routing keys, payload schemas, compatibility rules, result format/retention и retry taxonomy.
+Ручной или автоматический trigger запуска обработки, exchange/queue/routing keys, payload schemas, compatibility rules, result format/retention и retry taxonomy.
 
 ---
 
@@ -500,7 +490,7 @@ OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana и Grafana Alerting �
 - Private networking и least privilege.
 - Secrets поступают через protected CI/environment mechanism; реальные secrets не хранятся в Git.
 - PostgreSQL использует SSL, backups и PITR; restore проверяется практически.
-- S3 private; upload/download только через authorization и short-lived URL.
+- S3 private; пользовательские upload/view/download только через Nest API с authorization и потоковой передачей.
 - RabbitMQ использует отдельные producer/consumer credentials и vhost permissions.
 - Keycloak admin access ограничен; admin MFA обязателен до production.
 
@@ -539,7 +529,7 @@ Lifecycle/delete/export проектируются после получения
 Обязательны:
 
 - tenant ownership и backend authorization;
-- quarantine upload и server-side validation до OCR;
+- потоковая загрузка через Nest с лимитом размера и безопасная выдача недоверенного файла;
 - versioned Node ↔ Python contracts;
 - idempotent consumers;
 - transactional outbox;
@@ -583,7 +573,10 @@ Lifecycle/delete/export проектируются после получения
 | Redis | Без измеримой причины | **Deferred** |
 | Authorization | Roles + permissions + resource policies | **Accepted** |
 | File storage | Private S3 | **Accepted** |
-| File trust boundary | Quarantine lifecycle | **Accepted** |
+| File transport | Upload/view/download через Nest API, потоковая передача | **Accepted** |
+| File trust boundary | Недоверенный файл, безопасная выдача через Nest | **Accepted** |
+| File validation / quarantine | Отдельный этап отложен | **Deferred** |
+| Documents / processing boundary | Независимые capabilities; processing owns jobs и статусы | **Accepted** |
 | Malware scanner | Не входит в первый slice | **Deferred** |
 | Queue | RabbitMQ | **Accepted** |
 | Document processing | Python без доступа к application DB | **Accepted** |

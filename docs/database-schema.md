@@ -337,38 +337,7 @@ laboratory | imaging | medical_report | other
 визуализационного исследования, `medical_report` — медицинское заключение,
 `other` — другой документ.
 
-### 5.5. `document_processing_status` — `Open`, ограничен Accepted ADR
-
-Первоначально предложено:
-
-```text
-pending | processing | completed | failed
-```
-
-[ADR-0003](adr/0003-document-upload-quarantine.md) требует lifecycle:
-
-```text
-uploading
-  -> quarantined
-  -> queued
-  -> processing
-  -> completed | rejected | failed
-```
-
-`uploaded` является событием перехода, а не доверенным persisted state.
-
-Перевод состояний из ADR: `uploading` — ожидается/идёт загрузка,
-`quarantined` — загружен, но ещё не проверен, `queued` — поставлен в очередь,
-`processing` — обрабатывается, `completed` — обработан, `rejected` — отклонён
-при проверке, `failed` — обработка завершилась ошибкой. Для первоначального
-варианта `pending` означает «ожидает обработки», но не различает эти этапы.
-
-Рекомендация: подтвердить enum из ADR. Четырёх состояний недостаточно, чтобы
-отличать незагруженный объект, quarantine, очередь и отклонённый файл.
-
-TODO: нужно обсудить, пояснить
-
-### 5.6. `medical_order_type` — `Accepted`
+### 5.5. `medical_order_type` — `Accepted`
 
 ```text
 medication | laboratory | instrumental | referral | procedure | other
@@ -379,7 +348,7 @@ medication | laboratory | instrumental | referral | procedure | other
 `referral` — направление к специалисту, `procedure` — процедура,
 `other` — другое назначение.
 
-### 5.7. `medical_order_status` — `Accepted`
+### 5.6. `medical_order_status` — `Accepted`
 
 ```text
 active | completed | cancelled
@@ -388,7 +357,7 @@ active | completed | cancelled
 Статус назначения: `active` — действует, `completed` — выполнено,
 `cancelled` — отменено.
 
-### 5.8. `observation_value_operator` — `Proposed`
+### 5.7. `observation_value_operator` — `Proposed`
 
 ```text
 lt | lte | eq | gte | gt
@@ -766,35 +735,34 @@ FOREIGN KEY (organization_id, doctor_id)
 
 <a id="documents"></a>
 
-## 11. Документы — `documents` (`Accepted`, кроме processing enum)
+## 11. Документы — `documents` (`Accepted`)
 
 ### 11.1. Назначение и кейсы
 
-Метаданные пользовательского документа и ссылка на private S3 object. Документ
-принадлежит пациенту и опционально связан с encounter. Сам файл в PostgreSQL не
-хранится.
+Метаданные пользовательского документа и ссылка на private S3 object. Документ принадлежит пациенту и опционально связан с encounter. Сам файл в PostgreSQL не хранится.
+
+Document отвечает за файл, его метаданные и доступ.
 
 ### 11.2. Поля
 
-| Поле                | Тип             | Null | Назначение                                      |
-| ------------------- | --------------- | ---: | ----------------------------------------------- |
-| `id`                | `uuid`          |   no | Primary key.                                    |
-| `organization_id`   | `uuid`          |   no | Tenant owner.                                   |
-| `patient_id`        | `uuid`          |   no | Пациент документа.                              |
-| `encounter_id`      | `uuid`          |  yes | Контекст приёма.                                |
-| `type`              | `document_type` |   no | Медицинская категория.                          |
-| `title`             | `text`          |   no | Пользовательское название.                      |
-| `document_date`     | `date`          |  yes | Дата документа/исследования, не upload time.    |
-| `object_key`        | `text`          |   no | Внутренний случайный S3 key. Не URL.            |
-| `original_filename` | `text`          |   no | Имя файла от пользователя. Может содержать PII. |
-| `mime_type`         | `text`          |   no | MIME; точная семантика ниже.                    |
-| `size_bytes`        | `bigint`        |   no | Размер файла в байтах.                          |
-| `processing_status` | enum            |   no | Техническое состояние upload/processing.        |
-| `comment`           | `text`          |  yes | Пользовательский комментарий.                   |
-| `doctor_id`         | `uuid`          |   no | Врач, инициировавший загрузку.                  |
-| `created_at`        | `timestamptz`   |   no | Создание DB record до upload.                   |
-| `updated_at`        | `timestamptz`   |   no | Последнее изменение current state.              |
-| `deleted_at`        | `timestamptz`   |  yes | Soft delete.                                    |
+| Поле                | Тип             | Null | Назначение                                             |
+| ------------------- | --------------- | ---: | ------------------------------------------------------ |
+| `id`                | `uuid`          |   no | Primary key.                                           |
+| `organization_id`   | `uuid`          |   no | Tenant owner.                                          |
+| `patient_id`        | `uuid`          |   no | Пациент документа.                                     |
+| `encounter_id`      | `uuid`          |  yes | Контекст приёма.                                       |
+| `type`              | `document_type` |   no | Медицинская категория.                                 |
+| `title`             | `text`          |   no | Пользовательское название.                             |
+| `document_date`     | `date`          |  yes | Дата документа/исследования, не upload time.           |
+| `object_key`        | `text`          |   no | Внутренний случайный S3 key. Не URL.                   |
+| `original_filename` | `text`          |   no | Имя файла от пользователя. Может содержать PII.        |
+| `mime_type`         | `text`          |  yes | Заявленный MIME; достоверность формата не гарантирует. |
+| `size_bytes`        | `bigint`        |   no | Фактический размер успешно сохранённого файла.         |
+| `comment`           | `text`          |  yes | Пользовательский комментарий.                          |
+| `doctor_id`         | `uuid`          |   no | Врач, инициировавший загрузку.                         |
+| `created_at`        | `timestamptz`   |   no | Регистрация документа после успешной загрузки.         |
+| `updated_at`        | `timestamptz`   |   no | Последнее изменение current state.                     |
+| `deleted_at`        | `timestamptz`   |  yes | Soft delete.                                           |
 
 ### 11.3. Связи и constraints
 
@@ -847,7 +815,7 @@ CHECK (btrim(original_filename) <> '')
 CHECK (size_bytes > 0)
 ```
 
-Размер файла должен быть положительным.
+Фактический размер файла должен быть положительным.
 
 ### 11.4. Индексы — `Proposed`
 
@@ -864,32 +832,6 @@ CHECK (size_bytes > 0)
 ```
 
 Неудалённые документы конкретного приёма; документы без приёма исключены.
-
-```text
-(organization_id, processing_status, created_at, id)
-  WHERE deleted_at IS NULL
-```
-
-Неудалённые документы организации в выбранном состоянии обработки, по времени создания.
-
-### 11.5. Metadata trust — `Open`
-
-Browser MIME и размер не являются доверенными. Нужно подтвердить один вариант:
-
-1. `mime_type` и `size_bytes` после validation заменяются проверенными значениями;
-2. отдельно хранятся declared и detected/actual значения.
-
-Рекомендация — второй вариант:
-
-```text
-declared_mime_type text
-detected_mime_type text nullable
-declared_size_bytes bigint
-actual_size_bytes bigint nullable
-```
-
-`original_filename`, MIME и иные file metadata не должны попадать в логи без
-явной allowlist.
 
 <a id="lab-reports"></a>
 
@@ -967,8 +909,9 @@ CHECK (
 - `updated_at` либо immutable revision model;
 - `processing_job_id` или другой provenance до конкретной попытки extraction.
 
-`document.processing_status = completed` означает техническое завершение, но
-не подтверждение врачом корректности медицинских данных.
+Успешное задание OCR/extraction означает техническое завершение, но не
+подтверждение врачом корректности медицинских данных. Состояние задания
+хранится отдельно от документа.
 
 ### 12.6. Точность времени — `Open`
 
@@ -1505,6 +1448,10 @@ OCR-текст и медицинские значения.
 
 ### 22.2. Задания обработки документов — `document_processing_jobs` (необходимость `Accepted`, schema `Open`)
 
+Таблица принадлежит capability OCR/extraction, а не Documents. Задания создаются
+отдельной операцией после регистрации документа. Наличие заданий и их результат
+не влияют на загрузку, просмотр или скачивание исходного файла.
+
 At-least-once delivery требует устойчивой идемпотентности по `message_id` и
 `job_id`. Предварительная модель:
 
@@ -1513,8 +1460,8 @@ document_processing_jobs
   id uuid PK                    # job_id
   organization_id uuid
   document_id uuid
-  kind validation | extraction
-  status
+  kind extraction
+  status queued | processing | completed | failed
   contract_version text
   attempt_number integer
   created_at timestamptz
@@ -1530,8 +1477,10 @@ UNIQUE (document_id, kind, attempt_number)
 
 Номер попытки уникален для сочетания документа и типа задания.
 
-Точные статусы, retries и связь reprocessing проектируются вместе с RabbitMQ
-contract. Медицинские значения и OCR text в error fields не записываются.
+Статусы выше — предварительное предложение для задания, не enum документа.
+Создание задания и processing outbox event выполняются одной DB transaction.
+Ручной или автоматический trigger запуска, retries и reprocessing проектируются
+отдельно. Медицинские значения и OCR text в error fields не записываются.
 
 <a id="audit-events"></a>
 
@@ -1606,14 +1555,13 @@ Snapshot на observation всё равно сохраняется: послед
 - append-only history/note tables;
 - timeline как read model;
 - tenant filtering;
-- quarantine lifecycle;
+- независимость хранения документов от OCR/extraction;
 - transactional outbox и audit для production-like document slice.
 
 ### 25.2. Рекомендуется подтвердить до реализации соответствующих блоков
 
 - составные tenant FK;
 - `organization_id` и `patient_id` в append-only medical tables;
-- полный document lifecycle enum из ADR;
 - `raw_value`, `value_operator`, `reference_text`, `source_flag`;
 - `indicator_aliases`;
 - общую историю изменений пациента вместо отдельных history-таблиц;
@@ -1647,9 +1595,7 @@ Snapshot на observation всё равно сохраняется: послед
 | ID     | Решение                                               | Рекомендуемый следующий блок |
 | ------ | ----------------------------------------------------- | ---------------------------- |
 | DB-001 | Составные tenant FK и tenant columns в history/note.  | Tenant integrity             |
-| DB-002 | Финальный `document_processing_status`.               | Documents                    |
 | DB-006 | Формат и scope общей истории `patient_change_events`. | Patient history              |
-| DB-007 | Declared и detected file metadata.                    | Documents                    |
 | DB-008 | Lab report source, verification и time precision.     | Laboratory                   |
 | DB-009 | Observation raw/reference/operator fields и XOR.      | Laboratory                   |
 | DB-010 | Observation correction/reprocessing model.            | Laboratory                   |

@@ -1,46 +1,47 @@
-# ADR-0003: Quarantine lifecycle загружаемых документов
+# ADR-0003: Хранение и передача документов через Nest API
 
 ## Context
 
-Документы загружаются browser-ом напрямую в S3. Browser `Content-Type`, расширение и успешный upload не доказывают, что объект имеет допустимый формат и безопасен для parser/OCR. Немедленная постановка такого объекта в processing смешивает недоверенную upload boundary с доверенным pipeline.
+Для MVP нужна простая связка browser, Nest API и private S3 с единым контролем tenant-доступа. Прямая загрузка по pre-signed URL была заменена на передачу через Nest. Затем принято отделить хранение файла от OCR/extraction и отложить отдельную проверку содержимого.
 
 ## Decision
 
-Использовать lifecycle:
+Пользовательские загрузка, просмотр и скачивание выполняются через Nest API. Nest проверяет membership, permission и resource policy и передаёт файл потоком между browser и private S3. Файл целиком не буферизуется в памяти. Browser не получает S3 credentials или прямые S3 URL.
 
-```text
-uploading → quarantined → queued → processing
-                                  → completed | rejected | failed
-```
+Перед загрузкой Nest проверяет принадлежность пациента и необязательного encounter организации пользователя, назначает случайные document ID и S3 key. Nest ограничивает фактический размер и сохраняет файл в S3. Строка `documents` создаётся только после успешной загрузки, с фактическим `size_bytes`. После DB commit документ доступен независимо от OCR/extraction.
 
-Nest заранее создаёт tenant-owned `Document` и случайный quarantine key, затем выдаёт short-lived pre-signed URL. После upload Nest проверяет существование, ownership/key, размер и metadata и через outbox создаёт отдельное validation job. Документ остаётся `quarantined`.
+У `documents` нет upload, validation или processing статусов. Ошибка загрузки возвращается в HTTP response; незавершённая запись документа не создаётся. `mime_type` — заявленный клиентом MIME или NULL; он не доказывает формат и безопасность содержимого. Отдельные declared/detected поля не используются.
 
-Validation handler проверяет фактический размер, magic bytes, MIME/format и безопасное открытие файла, но не запускает OCR/extraction. Только после успешного validation result Nest переводит документ в `queued` и через outbox публикует processing command. Незавершённые и отклонённые объекты удаляются по retention policy. Download всегда требует backend authorization.
+Отдельный validation job, quarantine lifecycle и malware scanner отложены. Содержимое остаётся недоверенным. Выдача по умолчанию — attachment с безопасным Content-Type; активный непроверенный контент не отдаётся на origin приложения. Встроенный viewer требует отдельного ограничения форматов и изоляции.
 
-Malware scanner не входит в первый slice, но добавляется внутрь quarantine boundary без изменения внешнего flow.
+Удаление выставляет `deleted_at` и запрещает новые запросы файла. Объект удаляется фоновым заданием с retries по retention policy. PostgreSQL и S3 не имеют общей транзакции: прерванные загрузки, orphan objects и сбои DB commit требуют cleanup/reconciliation. Сроки хранения и судьба производных медицинских данных определяются отдельно.
+
+Независимость OCR/extraction закреплена в [ADR-0008](0008-documents-independent-from-processing.md).
 
 ## Alternatives
 
-- Проверка in-place без quarantine state.
-- Upload через Nest.
-- Malware scanner с первого slice.
-- Доверие browser metadata до OCR.
+- Прямые пользовательские upload/download через pre-signed S3 URL.
+- Persisted upload/validation/processing lifecycle в `documents`.
+- Отдельная проверка содержимого и quarantine как prerequisite доступности файла.
 
 ## Consequences
 
 Плюсы:
 
-- непроверенный файл не попадает в доверенный pipeline;
-- состояния и причины отказа наблюдаемы;
-- scanner можно добавить без изменения публичного flow;
-- abandoned uploads можно очищать.
+- единые backend endpoints и authorization для файлов;
+- документ доступен без OCR/extraction;
+- меньше полей, состояний и пользовательских шагов.
 
 Минусы:
 
-- дополнительные состояния, transitions и cleanup job;
-- server-side metadata check и независимая worker validation;
-- races upload completion/cleanup/enqueue требуют тестов.
+- весь файловый трафик проходит через Nest;
+- лимиты, timeout, потоковая передача и cleanup требуют реализации;
+- без проверки содержимого безопасность и достоверность формата не гарантируются;
+- произвольный inline preview ограничен из-за недоверенного содержимого.
 
 ## Status
 
-Accepted — 2026-09-03.
+Accepted — пересмотрено 2026-10-04 по согласованию с пользователем.
+Заменяет первоначальный quarantine lifecycle от 2026-09-03 и промежуточный
+вариант с validation перед доступом к файлу. Tenant authorization и лимит
+размера сохраняются.
