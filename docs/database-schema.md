@@ -1,7 +1,7 @@
 # Database schema Medved
 
 > Статус документа: **Draft — поэтапная проверка**<br>
-> Актуализирован: **2026-10-03**<br>
+> Актуализирован: **2026-10-04**<br>
 > Назначение: единый источник правды для логической схемы PostgreSQL.
 
 Этот документ описывает таблицы, поля, связи, ограничения, индексы, сценарии
@@ -84,10 +84,8 @@
 5. Загрузку медицинских документов и их безопасную обработку.
 6. Создание назначений во время приёма или напрямую из карточки пациента.
 7. Извлечение лабораторных исследований и отдельных показателей.
-8. Просмотр приёмов, документов, диагнозов, назначений, исследований и
-   динамики показателей пациента.
-9. Глобальный список приёмов с фильтрами по дате, пациенту, статусу, врачу и,
-   после определения семантики, типу приёма.
+8. Просмотр приёмов, документов, диагнозов, назначений, исследований и динамики показателей пациента.
+9. Список всех приёмов конкретного врача и история приёмов внутри пациента; фильтры по дате, пациенту и статусу.
 
 ### 2.2. Что не входит в текущую предметную модель
 
@@ -260,12 +258,11 @@ male | female | unknown
 ### 5.2. `encounter_status` — `Accepted`
 
 ```text
-draft | completed | cancelled
+draft | completed
 ```
 
-Enum ограничивает множество состояний. Разрешённые переходы проверяет business service, а не сам enum.
-
-Значения: `draft` — черновик, `completed` — завершён, `cancelled` — отменён.
+Значения: `draft` — черновик, `completed` — завершён.
+Удаление приёма выполняется через `deleted_at`, без отдельного статуса.
 
 ### 5.3. `diagnosis_status` — `Accepted`
 
@@ -456,6 +453,16 @@ Constraint с `current_date` не фиксируется, чтобы CHECK не 
 Приём является отдельным медицинским событием. Он хранит собственные тексты и
 служит опциональным контекстом для диагнозов, документов и назначений.
 
+Подтверждённые сценарии просмотра:
+
+- все неудалённые приёмы конкретного врача по всем его пациентам;
+- все неудалённые приёмы конкретного пациента внутри организации, включая
+  приёмы разных врачей, если это разрешает access policy.
+
+Врач создаёт черновик, заполняет медицинские разделы и завершает приём.
+`started_at` — фактическое начало приёма; `completed_at` — его завершение.
+`comment` — необязательная общая заметка, которую можно редактировать.
+
 ### 8.2. Поля
 
 | Поле              | Тип                | Null | Назначение                                    |
@@ -465,13 +472,14 @@ Constraint с `current_date` не фиксируется, чтобы CHECK не 
 | `patient_id`      | `uuid`             |   no | Пациент приёма.                               |
 | `doctor_id`       | `uuid`             |   no | Врач, проводящий приём; логически `users.id`. |
 | `status`          | `encounter_status` |   no | Текущее состояние приёма.                     |
-| `started_at`      | `timestamptz`      |   no | Время начала/события; точная семантика ниже.  |
+| `started_at`      | `timestamptz`      |   no | Фактическое время начала приёма.              |
 | `completed_at`    | `timestamptz`      |  yes | Время завершения.                             |
 | `complaints`      | `text`             |  yes | Жалобы пациента.                              |
 | `anamnesis`       | `text`             |  yes | Анамнез.                                      |
 | `examination`     | `text`             |  yes | Результаты осмотра.                           |
 | `assessment`      | `text`             |  yes | Заключение врача.                             |
 | `recommendations` | `text`             |  yes | Рекомендации по итогам приёма.                |
+| `comment`         | `text`             |  yes | Общая редактируемая заметка к приёму.         |
 | `created_at`      | `timestamptz`      |   no | Время создания.                               |
 | `updated_at`      | `timestamptz`      |   no | Время последнего изменения.                   |
 | `deleted_at`      | `timestamptz`      |  yes | Soft delete.                                  |
@@ -485,69 +493,58 @@ FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
 
 FOREIGN KEY (organization_id, doctor_id)
-  REFERENCES memberships(organization_id, user_id)       # Proposed
+  REFERENCES memberships(organization_id, user_id)
 
 CHECK (completed_at IS NULL OR completed_at >= started_at)
 ```
 
-Дополнительный constraint — `Proposed`:
+Составные FK обеспечивают принадлежность пациента и врача организации приёма
+(`Proposed`, см. раздел 3.3). Активность membership, права врача и отсутствие
+soft delete у пациента проверяются приложением.
 
-```text
-(status = completed AND completed_at IS NOT NULL)
-OR
-(status <> completed AND completed_at IS NULL)
+Constraint статуса и времени завершения — `Accepted`:
+
+```sql
+CHECK (
+  (status = 'completed' AND completed_at IS NOT NULL)
+  OR
+  (status = 'draft' AND completed_at IS NULL)
+)
 ```
 
-Он требует подтверждения, потому что запрещает сохранять `completed_at`, если
-завершённый приём позднее переводится в `cancelled`.
+У завершённого приёма `completed_at` обязателен, у черновика — `NULL`.
+`status` и `completed_at` обновляются одновременно.
+Если `completed_at` заполнен, он не может быть раньше `started_at`.
+
+`deleted_at` от статуса не зависит: soft delete завершённого приёма не должен
+сбрасывать `status` или `completed_at`.
 
 ### 8.4. Индексы — `Proposed`
 
 ```text
-(organization_id, started_at DESC, id)
+(organization_id, doctor_id, started_at DESC, id DESC)
   WHERE deleted_at IS NULL
 
-(organization_id, doctor_id, started_at DESC, id)
-  WHERE deleted_at IS NULL
-
-(organization_id, patient_id, started_at DESC, id)
-  WHERE deleted_at IS NULL
-
-(organization_id, status, started_at DESC, id)
+(organization_id, patient_id, started_at DESC, id DESC)
   WHERE deleted_at IS NULL
 ```
 
-- `(organization_id, started_at DESC, id)` — глобальный список приёмов
-  организации по дате без фильтра по врачу или пациенту.
-- `(organization_id, doctor_id, started_at DESC, id)` — список и календарь
-  приёмов конкретного врача.
-- `(organization_id, patient_id, started_at DESC, id)` — история приёмов в
-  карточке пациента и patient timeline.
-- `(organization_id, status, started_at DESC, id)` — глобальный список с
-  фильтром по статусу.
+- `(organization_id, doctor_id, started_at DESC, id DESC)` — все приёмы
+  конкретного врача по всем пациентам, новые первыми.
+- `(organization_id, patient_id, started_at DESC, id DESC)` — история приёмов
+  конкретного пациента, новые первыми.
 
-Все четыре индекса содержат только неудалённые приёмы. Они покрывают основные
-варианты списка без отдельной timeline-таблицы; после появления статистики часть
-индексов можно пересмотреть, если PostgreSQL ими не пользуется.
+Оба индекса содержат только неудалённые приёмы. `id DESC` задаёт стабильный
+порядок при одинаковом времени и совпадает с сортировкой списков. Фильтры по
+дате и статусу остаются возможными; отдельный индекс по статусу сейчас не нужен.
 
-### 8.5. Открытые вопросы
+<a id="encounter-lifecycle"></a>
 
-#### Тип приёма — `Open`
+### 8.5. Удаление — `Accepted`
 
-Фильтр по типу требуется продуктом, но поля пока нет. Слово «тип» может означать:
-
-- первичный/повторный приём;
-- консультацию/процедуру;
-- очный/дистанционный формат.
-
-Это разные измерения. Один enum нельзя добавлять до определения семантики.
-
-#### Планирование — `Open`
-
-Для отменённого будущего приёма `started_at` может фактически означать
-запланированное время. Если scheduling входит в scope, лучше разделить
-`scheduled_at` и фактический `started_at`. Если scheduling не входит, таблица
-описывает только медицинский encounter, а не календарный appointment.
+Приём удаляется через `deleted_at` и исключается из обычных списков.
+Строка, её статус и ссылки на неё сохраняются. Связанные медицинские сущности
+не удаляются каскадно.
 
 <a id="diagnoses"></a>
 
@@ -1237,15 +1234,20 @@ model, а не физическим удалением одного событи
 
 ## 21. Глобальный список приёмов (`encounters`)
 
-Основной источник — `encounters`.
+Основной источник — `encounters`. Текущий экран показывает все приёмы
+конкретного врача по всем пациентам внутри выбранной организации.
+
+Обязательные условия: `organization_id`, `doctor_id`, `deleted_at IS NULL`.
 
 Фильтры:
 
 - период по `started_at`;
 - `patient_id`;
 - `status`;
-- `doctor_id`;
-- тип приёма после определения его семантики.
+
+История внутри карточки пациента использует `organization_id`, `patient_id` и
+`deleted_at IS NULL`. Для неё не требуется фильтр по врачу; видимость приёмов
+других врачей определяется access policy.
 
 Стабильная сортировка:
 
@@ -1404,7 +1406,6 @@ Snapshot на observation всё равно сохраняется: послед
 - полный document lifecycle enum из ADR;
 - `raw_value`, `value_operator`, `reference_text`, `source_flag`;
 - `indicator_aliases`;
-- семантику типа и времени encounter;
 - историю изменения diagnosis title;
 - историю изменения medical order;
 - модель исправления observations;
@@ -1437,9 +1438,6 @@ Snapshot на observation всё равно сохраняется: послед
 | ------ | ---------------------------------------------------- | ---------------------------- |
 | DB-001 | Составные tenant FK и tenant columns в history/note. | Tenant integrity             |
 | DB-002 | Финальный `document_processing_status`.              | Documents                    |
-| DB-003 | Семантика encounter type.                            | Encounters                   |
-| DB-004 | `started_at` против scheduling/`scheduled_at`.       | Encounters                   |
-| DB-005 | Constraint status/completed_at.                      | Encounters                   |
 | DB-006 | Изменяемость diagnosis title.                        | Diagnoses                    |
 | DB-007 | Declared и detected file metadata.                   | Documents                    |
 | DB-008 | Lab report source, verification и time precision.    | Laboratory                   |
