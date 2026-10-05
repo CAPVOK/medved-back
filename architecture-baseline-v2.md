@@ -24,7 +24,8 @@
 ### Accepted
 
 - MVP — организатор медицинских данных для частного врача.
-- Продукт хранит документы и показатели, распознаёт и нормализует данные, показывает историю и динамику, поддерживает пользовательские диапазоны и формирует отчёты.
+- Первый MVP ведёт пациентов, приёмы, диагнозы, документы, назначения; загрузка и доступ к документам независимы от OCR.
+- Общая история изменений и OCR/extraction, лабораторные результаты, нормализация, динамика показателей, пользовательские диапазоны и производные отчёты отложены за пределы первого MVP — [ADR-0009](docs/adr/0009-core-mvp-without-document-processing.md).
 - MVP не ставит диагнозы и не формирует лечебные рекомендации.
 - Первый реалистичный размер команды — 1–2 разработчика.
 - Даже частный врач работает внутри `Organization`, чтобы сохранить путь к модели клиники.
@@ -44,17 +45,19 @@ Browser
    ├──── HTTPS ────► SvelteKit web
    └──── HTTPS ────► NestJS + Fastify API (включая файлы)
                            ├──── PostgreSQL
-                           ├──── private S3-compatible storage
-                           └──── RabbitMQ ────► Python worker
-                                  ◄──── result/error ─────┘
+                           └──── private S3-compatible storage
+
+Deferred, при внедрении processing:
+NestJS ──── RabbitMQ ────► Python worker
+        ◄──── result/error ─────┘
 ```
 
 - SvelteKit отвечает за UI и SSR, но не владеет бизнес-логикой.
 - NestJS — основной business backend и modular monolith.
-- Python worker — отдельный service boundary технической обработки документов.
+- Python worker — отдельный service boundary технической обработки документов; его реализация отложена вместе с OCR.
 - PostgreSQL владеет основной бизнес-моделью.
 - S3 хранит исходные файлы и крупные технические артефакты.
-- RabbitMQ переносит команды и уведомления, но не файлы и не крупный OCR payload.
+- RabbitMQ для OCR отложен; при внедрении переносит команды и уведомления, но не файлы и не крупный OCR payload.
 
 ### Provisional
 
@@ -199,10 +202,14 @@ Billing, Notifications, Integrations, Subscriptions и Entitlements.
 
 ```text
 organizations, users, memberships
-patients, documents
-lab_reports, observations
-indicators, indicator_aliases, units, reference_ranges
-sessions, audit_events, outbox_events
+patients, encounters, diagnoses, documents, medical_orders
+audit_events # обязателен до production
+
+Deferred: patient_change_events
+lab_reports, observations, indicators, indicator_aliases
+units, indicator_units, reference_ranges, document_processing_jobs, outbox_events
+
+sessions # с проектированием Identity/session flow
 ```
 
 Это не утверждённая database schema.
@@ -330,6 +337,13 @@ Browser загружает, просматривает и скачивает д�
 - Documents владеет хранением и доступом к файлам и не зависит от OCR/extraction capability.
 - OCR/extraction запускается отдельной операцией после регистрации документа. Задания, статусы, retries и результаты принадлежат processing capability; ошибка или отсутствие обработки не влияет на доступность исходного документа.
 - Processing использует публичный API/provider Documents для авторизованного доступа к исходному файлу. Documents не импортирует processing module.
+
+### Deferred — реализация OCR/extraction вне первого MVP
+
+Описания ниже — ориентиры будущего pipeline, не утверждённая schema или
+обязательный стек текущего MVP. Граница независимости Documents из ADR-0008
+остаётся принятой. См. [ADR-0009](docs/adr/0009-core-mvp-without-document-processing.md).
+
 - Python выполняет OCR, table/entity extraction и формирует технический extraction result.
 - Python не владеет business rules и application domain model.
 - Python не читает и не пишет основную application PostgreSQL.
@@ -355,7 +369,9 @@ requestId, documentId, jobId, messageId, contractVersion
 
 ## 14. Надёжность async pipeline
 
-### Accepted
+### Deferred — pipeline не входит в первый MVP
+
+При его внедрении требования надёжности остаются обязательными:
 
 - At-least-once delivery учитывается явно.
 - Consumers идемпотентны с первого рабочего pipeline.
@@ -367,7 +383,9 @@ requestId, documentId, jobId, messageId, contractVersion
 
 ### Accepted — [ADR-0004](docs/adr/0004-transactional-outbox.md)
 
-Transactional outbox входит в первый production-like document slice:
+Transactional outbox требуется при внедрении document-processing pipeline,
+не для обычной загрузки и хранения документа. В текущем MVP его реализация
+отложена; надёжная фоновая очистка S3 проектируется отдельно:
 
 ```text
 BEGIN
@@ -402,7 +420,7 @@ outbox publisher → publish with confirms → mark delivered
 - PostgreSQL и RabbitMQ не публикуются в интернет.
 - Keycloak browser endpoints доступны через контролируемый HTTPS ingress; internal/admin endpoints не публикуются без необходимости.
 
-Локальная инфраструктура предоставляет PostgreSQL, RabbitMQ, MinIO и Keycloak. Способ запуска приложений определяется при создании repository scaffold.
+Для первого MVP локальная инфраструктура предоставляет PostgreSQL, MinIO и Keycloak при внедрении Identity. RabbitMQ добавляется при начале processing pipeline. Способ запуска приложений определяется при создании repository scaffold.
 
 ### Provisional
 
@@ -476,7 +494,7 @@ Error-monitoring platform не выбрана. Sentry SaaS не входит в 
 
 OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana и Grafana Alerting — кандидаты, а не зафиксированный стек. Они выбираются по отдельному ADR при появлении эксплуатационных требований.
 
-Минимальные production alerts: API unavailable, 5xx spike, PostgreSQL unavailable, low disk, DLQ > 0, continuously growing queue и высокий document-processing failure rate.
+Минимальные production alerts: API unavailable, 5xx spike, PostgreSQL unavailable и low disk. DLQ, continuously growing queue и document-processing failure rate добавляются при внедрении pipeline.
 
 ---
 
@@ -496,7 +514,7 @@ OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana и Grafana Alerting �
 
 Audit log обязателен с первого production release и отделён от application logs. Для него нет application update/delete API, а runtime DB privileges препятствуют изменению обычным приложением. Это append-only control, но не защита от привилегированного DBA.
 
-Audit покрывает создание/изменение/просмотр пациента, upload/download/delete документа, исправление результата и генерацию отчёта.
+Audit покрывает создание/изменение/просмотр пациента и upload/download/delete документа. Исправление извлечённого результата и генерация отчёта добавляются при внедрении соответствующих фич.
 
 ---
 
@@ -522,7 +540,7 @@ Lifecycle/delete/export проектируются после получения
 
 ---
 
-## 20. Gates первого production-like document slice
+## 20. Gates первого production-like MVP без OCR
 
 ### Accepted
 
@@ -530,15 +548,17 @@ Lifecycle/delete/export проектируются после получения
 
 - tenant ownership и backend authorization;
 - потоковая загрузка через Nest с лимитом размера и безопасная выдача недоверенного файла;
-- versioned Node ↔ Python contracts;
-- idempotent consumers;
-- transactional outbox;
-- bounded retries и DLQ;
 - correlation IDs и redacted logs;
 - audit чувствительных действий;
 - migrations отдельным step;
 - backup и проверенный restore PostgreSQL;
 - health/smoke checks.
+
+Надёжная фоновая очистка S3 с retries, orphan cleanup и retention policy
+не зависит от OCR и не отложена вместе с ним.
+
+При внедрении processing отдельно обязательны versioned Node ↔ Python contracts,
+idempotent consumers, transactional outbox, bounded retries и DLQ.
 
 Для реальных данных дополнительно закрывается compliance gate из раздела 19.
 
@@ -550,6 +570,9 @@ Lifecycle/delete/export проектируются после получения
 |---|---|---|
 | Product role | Организатор данных без diagnosis/treatment advice | **Accepted** |
 | MVP audience | Частный врач внутри Organization | **Accepted** |
+| First MVP scope | Patients/encounters/diagnoses/documents/orders; без OCR и общей истории | **Accepted** |
+| Clinical change history | patient_change_events, enum и typed payload вне первого MVP | **Deferred** |
+| Laboratory / normalization | Таблицы, справочники, динамика и извлечённые данные вне первого MVP | **Deferred** |
 | Repository strategy | Polyrepo | **Accepted** |
 | OpenAPI artifact delivery | Механизм между repo | **Provisional** |
 | Frontend | SvelteKit + TypeScript | **Accepted** |
@@ -578,12 +601,12 @@ Lifecycle/delete/export проектируются после получения
 | File validation / quarantine | Отдельный этап отложен | **Deferred** |
 | Documents / processing boundary | Независимые capabilities; processing owns jobs и статусы | **Accepted** |
 | Malware scanner | Не входит в первый slice | **Deferred** |
-| Queue | RabbitMQ | **Accepted** |
-| Document processing | Python без доступа к application DB | **Accepted** |
-| Messaging direction | Command → Python; result/error → Node | **Accepted** |
-| Message payloads | Schemas и compatibility rules | **Provisional** |
-| Queue reliability | Retry + DLQ + idempotency | **Accepted** |
-| Transactional outbox | В первом document slice | **Accepted** |
+| Queue | RabbitMQ при внедрении OCR, вне первого MVP | **Deferred** |
+| Document processing | OCR/Python pipeline вне первого MVP; application DB принадлежит Node | **Deferred** |
+| Messaging direction | Черновик будущего pipeline: command → Python; result/error → Node | **Deferred** |
+| Message payloads | Schemas и compatibility rules будущего pipeline | **Deferred** |
+| Queue reliability | Обязательны при внедрении pipeline; вне первого MVP | **Deferred** |
+| Transactional outbox | При внедрении processing, не для загрузки файла | **Deferred** |
 | Cloud | Selectel | **Accepted** |
 | Initial deployment | Docker Compose/VM + managed data | **Accepted** |
 | Kubernetes | Только при измеримой потребности | **Deferred** |

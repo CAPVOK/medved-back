@@ -14,6 +14,10 @@ Business state и `outbox_event` создаются в одной PostgreSQL tra
 
 Для запуска OCR это создание задания и processing outbox event. Загрузка документа независима от обработки и не обязана создавать задание — [ADR-0008](0008-documents-independent-from-processing.md).
 
+Реализация pipeline и его outbox отложена за пределы первого MVP согласно
+[ADR-0009](0009-core-mvp-without-document-processing.md). Требования этого ADR
+применяются при внедрении processing, не к обычной работе с файлами.
+
 Delivery остаётся at-least-once. Consumers идемпотентны по `messageId`/`jobId` и защищают side effects unique constraints или эквивалентом.
 
 В направлении Python → Node worker подтверждает входное сообщение только после надёжного сохранения результата и publisher confirm result/error. Полная failure protocol определяется с RabbitMQ contract.

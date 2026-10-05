@@ -1,7 +1,7 @@
 # Database schema Medved
 
 > Статус документа: **Draft — поэтапная проверка**<br>
-> Актуализирован: **2026-10-04**<br>
+> Актуализирован: **2026-10-05**<br>
 > Назначение: единый источник правды для логической схемы PostgreSQL.
 
 Этот документ описывает таблицы, поля, связи, ограничения, индексы, сценарии
@@ -41,19 +41,18 @@
 - [15. Варианты названий показателей — `indicator_aliases`](#indicator-aliases)
 - [16. Единицы измерения](#units)
 - [17. Назначения — `medical_orders`](#medical-orders)
-- [18. Заметки по назначениям — `medical_order_notes`](#medical-order-notes)
 
 Сквозные сценарии и план проверки:
 
-- [19. Удаление документа и производные данные](#document-deletion)
-- [20. Таймлайн пациента](#timeline)
-- [21. Глобальный список приёмов](#encounter-list)
-- [22. Поддержка асинхронной обработки](#async-processing)
-- [23. События аудита — `audit_events`](#audit-events)
-- [24. Референсные диапазоны](#reference-ranges)
-- [25. Обязательно для MVP](#mvp)
-- [26. Добавить позже](#later)
-- [27. Реестр открытых решений](#open-decisions)
+- [18. Удаление документа и производные данные](#document-deletion)
+- [19. Таймлайн пациента](#timeline)
+- [20. Глобальный список приёмов](#encounter-list)
+- [21. Поддержка OCR/extraction — отложено](#async-processing)
+- [22. События аудита — `audit_events`](#audit-events)
+- [23. Референсные диапазоны](#reference-ranges)
+- [24. Состав первого MVP без OCR](#mvp)
+- [25. Добавить позже](#later)
+- [26. Решения перед созданием схемы и отложенные вопросы](#open-decisions)
 
 <a id="decision-statuses"></a>
 
@@ -73,21 +72,40 @@
 
 ## 2. Границы текущей схемы
 
-### 2.1. Продуктовые сценарии
+### 2.1. Продуктовые сценарии первого MVP — `Accepted`
+
+Первый MVP не включает OCR, извлечение и нормализацию медицинских данных.
+`patients`, `encounters`, `diagnoses`, `documents` и `medical_orders` работают
+независимо от этой фичи. Общая история изменений также намеренно отложена
+и не входит в MVP.
+См. [ADR-0009](adr/0009-core-mvp-without-document-processing.md).
 
 Схема должна поддерживать:
 
 1. Создание и ведение карточки пациента.
 2. Создание приёма врачом.
 3. Фиксацию жалоб, анамнеза, осмотра, заключения и рекомендаций.
-4. Создание диагноза и сохранение истории его состояния.
-5. Загрузку медицинских документов и их безопасную обработку.
+4. Создание и изменение текущего состояния диагноза.
+5. Загрузку, хранение, просмотр, скачивание и удаление медицинских документов.
 6. Создание назначений во время приёма или напрямую из карточки пациента.
-7. Извлечение лабораторных исследований и отдельных показателей.
-8. Просмотр приёмов, документов, диагнозов, назначений, исследований и динамики показателей пациента.
-9. Список всех приёмов конкретного врача и история приёмов внутри пациента; фильтры по дате, пациенту и статусу.
+7. Просмотр приёмов, документов, диагнозов и назначений пациента.
+8. Список всех приёмов конкретного врача и история приёмов внутри пациента; фильтры по дате, пациенту и статусу.
 
-### 2.2. Что не входит в текущую предметную модель
+### 2.2. Отложенные фичи — `Deferred`
+
+OCR/extraction, лабораторные исследования и результаты, динамика показателей,
+нормализация названий и единиц, референсные диапазоны, повторная обработка и
+технические задания/очереди этой фичи не входят в первую схему MVP.
+Соответствующие разделы ниже сохранены как неподтверждённые черновики:
+их поля, enum, FK, constraints и индексы не реализуются сейчас.
+Тип документа `laboratory` сохраняется: категория файла не требует OCR.
+
+`patient_change_events` и её enum также не создаются в первой схеме. Пока
+сохраняется только текущее состояние записей: прежние тексты, комментарии и
+статусы при редактировании не сохраняются. Это намеренное ограничение MVP,
+а не замена истории техническим audit.
+
+### 2.3. Что не входит в текущую предметную модель
 
 - постановка диагноза или формирование лечебных рекомендаций системой;
 - FHIR-модель целиком;
@@ -122,80 +140,30 @@
 - Связь с soft-deleted parent остаётся физически валидной, но создание новых
   дочерних записей под удалённым parent запрещается business service.
 
-### 3.3. Составные tenant foreign keys — `Proposed`
+### 3.3. Составные tenant foreign keys — принцип `Accepted`
 
-Для защиты от случайной cross-tenant или cross-patient связи предлагаются
-составные FK. Родительские таблицы получают candidate keys:
+Составные FK проверяют совпадение организации, а при ссылке на приём — также
+пациента. Необходимость этих проверок подтверждена. FK авторства зависит от
+минимальной Identity-схемы из раздела 6 и пока остаётся `Proposed`.
 
-```text
-patients       UNIQUE (organization_id, id)
-```
-
-Цель FK, проверяющего совпадение организации и записи.
+Candidate keys для текущих медицинских связей:
 
 ```text
-encounters     UNIQUE (organization_id, id)
+patients UNIQUE (organization_id, id)
 ```
 
-Цель FK, проверяющего совпадение организации и записи.
+Цель FK, проверяющего организацию пациента.
 
 ```text
-encounters     UNIQUE (organization_id, patient_id, id)
+encounters UNIQUE (organization_id, patient_id, id)
 ```
 
-Цель FK, проверяющего совпадение организации, пациента и записи.
+Цель FK, проверяющего организацию и пациента приёма.
 
-```text
-diagnoses      UNIQUE (organization_id, id)
-```
-
-Цель FK, проверяющего совпадение организации и записи.
-
-```text
-diagnoses      UNIQUE (organization_id, patient_id, id)
-```
-
-Цель FK, проверяющего совпадение организации, пациента и записи.
-
-```text
-documents      UNIQUE (organization_id, id)
-```
-
-Цель FK, проверяющего совпадение организации и записи.
-
-```text
-documents      UNIQUE (organization_id, patient_id, id)
-```
-
-Цель FK, проверяющего совпадение организации, пациента и записи.
-
-```text
-lab_reports    UNIQUE (organization_id, id)
-```
-
-Цель FK, проверяющего совпадение организации и записи.
-
-```text
-lab_reports    UNIQUE (organization_id, patient_id, id)
-```
-
-Цель FK, проверяющего совпадение организации, пациента и записи.
-
-```text
-medical_orders UNIQUE (organization_id, id)
-```
-
-Цель FK, проверяющего совпадение организации и записи.
-
-```text
-medical_orders UNIQUE (organization_id, patient_id, id)
-```
-
-Цель FK, проверяющего совпадение организации, пациента и записи.
-
-Глобальный UUID уже уникален. Эти дополнительные constraints нужны как targets
-для составных FK и для проверки принадлежности связанных строк одному tenant и
-пациенту.
+Дополнительные UNIQUE-пары создаются только под конкретные FK. В текущем MVP
+нет связей, требующих составных candidate keys у `diagnoses`, `documents`
+или `medical_orders`. Candidate keys для лабораторных таблиц — `Deferred`
+вместе с самой фичей.
 
 ### 3.4. Soft delete — `Accepted`
 
@@ -213,15 +181,18 @@ medical_orders UNIQUE (organization_id, patient_id, id)
 deleted_at IS NULL
 ```
 
+Для данных пациента дополнительно требуется `patients.deleted_at IS NULL`:
+в списках, timeline и при доступе к записи или файлу по ID. Soft delete пациента
+не меняет `deleted_at` дочерних записей; правила восстановления — раздел 7.5.
+
 Append-only таблицы не имеют soft delete:
 
-- `patient_change_events` (предлагаемая таблица);
-- `medical_order_notes`;
+- `patient_change_events` (отложенная таблица);
 - `audit_events`;
-- `outbox_events`.
+- `outbox_events` (отложены вместе с OCR).
 
 Lifecycle `lab_reports` и `observations` при удалении документа пока имеет
-статус `Open`; физическое каскадное удаление не допускается.
+статус `Deferred`; физическое каскадное удаление не допускается.
 
 ### 3.5. Delete actions — `Accepted`
 
@@ -251,20 +222,19 @@ organizations
       ├── encounters
       ├── diagnoses
       ├── documents
-      │    └── lab_reports
-      │         └── observations ─── indicators
       └── medical_orders
-           └── medical_order_notes
 
-patients
- └── patient_change_events (Proposed)
+Deferred, не часть первой схемы:
+patients ── patient_change_events
+documents ── lab_reports ── observations ── indicators
+                           indicators ── indicator_aliases
+processing: document_processing_jobs + outbox_events
 
 encounters являются необязательным контекстом для:
 - diagnoses.created_encounter_id
-- patient_change_events.encounter_id (Proposed)
+- patient_change_events.encounter_id (Deferred)
 - documents.encounter_id
 - medical_orders.encounter_id
-- medical_order_notes.encounter_id
 ```
 
 Encounter не владеет всей медицинской историей. Диагноз, документ и назначение
@@ -280,18 +250,17 @@ Encounter не владеет всей медицинской историей. 
 | `patients`                 | Пациенты                             | Основная таблица.                                       |
 | `encounters`               | Приёмы                               | Основная таблица.                                       |
 | `diagnoses`                | Диагнозы                             | Текущее состояние.                                      |
-| `patient_change_events`    | Изменения пациента                   | Предлагаемая общая append-only история.                 |
+| `patient_change_events`    | Изменения пациента                   | Deferred; общая append-only история вне MVP.            |
 | `documents`                | Документы                            | Метаданные файлов.                                      |
-| `lab_reports`              | Лабораторные исследования (бланки)   | Группа результатов.                                     |
-| `observations`             | Лабораторные результаты (показатели) | Отдельные значения.                                     |
-| `indicators`               | Справочник показателей               | Нормализованные понятия.                                |
-| `indicator_aliases`        | Варианты названий показателей        | Предложено для нормализации.                            |
+| `lab_reports`              | Лабораторные исследования (бланки)   | Deferred; не входит в первую схему.                     |
+| `observations`             | Лабораторные результаты (показатели) | Deferred; не входит в первую схему.                     |
+| `indicators`               | Справочник показателей               | Deferred; не входит в первую схему.                     |
+| `indicator_aliases`        | Варианты названий показателей        | Deferred; не входит в первую схему.                     |
 | `units`                    | Единицы измерения                    | Отложено.                                               |
 | `indicator_units`          | Допустимые единицы показателей       | Отложено.                                               |
 | `medical_orders`           | Назначения                           | Текущее состояние.                                      |
-| `medical_order_notes`      | Заметки по назначениям               | Append-only наблюдения.                                 |
-| `outbox_events`            | Исходящие события                    | Техническая очередь публикации.                         |
-| `document_processing_jobs` | Задания обработки документов         | Точная схема открыта.                                   |
+| `outbox_events`            | Исходящие события                    | Deferred; не входит в первую схему.                     |
+| `document_processing_jobs` | Задания обработки документов         | Deferred; не входит в первую схему.                     |
 | `audit_events`             | События аудита                       | Append-only контроль действий.                          |
 | `reference_ranges`         | Референсные диапазоны                | Отложено.                                               |
 
@@ -337,27 +306,20 @@ laboratory | imaging | medical_report | other
 визуализационного исследования, `medical_report` — медицинское заключение,
 `other` — другой документ.
 
-### 5.5. `medical_order_type` — `Accepted`
-
-```text
-medication | laboratory | instrumental | referral | procedure | other
-```
-
-Тип назначения: `medication` — лекарство, `laboratory` — лабораторное
-исследование, `instrumental` — инструментальное исследование,
-`referral` — направление к специалисту, `procedure` — процедура,
-`other` — другое назначение.
-
-### 5.6. `medical_order_status` — `Accepted`
+### 5.5. `medical_order_status` — `Accepted`
 
 ```text
 active | completed | cancelled
 ```
 
-Статус назначения: `active` — действует, `completed` — выполнено,
+Статус назначения:
+`active` — действует,
+`completed` — выполнено,
 `cancelled` — отменено.
 
-### 5.7. `observation_value_operator` — `Proposed`
+### 5.6. `observation_value_operator` — `Deferred`
+
+Не создаётся в MVP; значения ниже — неподтверждённый черновик.
 
 ```text
 lt | lte | eq | gte | gt
@@ -369,6 +331,28 @@ lt | lte | eq | gte | gt
 Оператор сравнения перед числом: `lt` — меньше (`<`), `lte` — меньше или
 равно (`≤`), `eq` — равно (`=`), `gte` — больше или равно (`≥`),
 `gt` — больше (`>`).
+
+### 5.7. `patient_change_entity_type` — `Deferred`
+
+Набор выбран для будущей истории; enum не создаётся в MVP:
+
+```text
+patients | encounters | diagnoses | documents | medical_orders
+```
+
+Значения совпадают с названиями таблиц. При добавлении других сущностей набор
+расширяется; OCR/лабораторных сущностей сейчас в нём нет.
+
+### 5.8. `patient_change_action` — `Deferred`
+
+Поле действия будет enum, не свободным текстом. Предлагаемый набор:
+
+```text
+create | update | delete | restore
+```
+
+Имена значений — `Proposed` до внедрения истории. Здесь `delete` означает
+soft delete. Enum не создаётся в MVP.
 
 <a id="identity"></a>
 
@@ -480,6 +464,21 @@ CHECK (btrim(full_name) <> '')
 
 Список неудалённых пациентов организации, новые первыми; `id` обеспечивает стабильную сортировку.
 
+### 7.5. Удаление и восстановление — `Accepted`
+
+- Удаление выставляет только `patients.deleted_at`; дочерние записи не меняются.
+- Пациент и его данные скрываются из обычных списков и timeline, включая
+  глобальный список приёмов врача.
+- Просмотр данных и файлов, создание и изменение медицинских записей
+  удалённого пациента запрещены. Авторизованное восстановление пациента —
+  отдельная разрешённая операция.
+- Восстановление сбрасывает `patients.deleted_at`. Дочерние записи снова
+  доступны, только если их собственный `deleted_at IS NULL`.
+- Записи, удалённые отдельно, автоматически не восстанавливаются.
+- Soft delete пациента не удаляет файлы S3 немедленно. Физическая очистка,
+  retention и окно восстановления проектируются отдельно; уже уничтоженный
+  объект не восстанавливается сбросом `deleted_at`.
+
 <a id="encounters"></a>
 
 ## 8. Приёмы — `encounters` (`Accepted`, кроме отмеченных вопросов)
@@ -533,7 +532,7 @@ FOREIGN KEY (organization_id, patient_id)
   REFERENCES patients(organization_id, id)
 ```
 
-Пациент приёма принадлежит той же организации (`Proposed`, раздел 3.3).
+Пациент приёма принадлежит той же организации (`Accepted`, раздел 3.3).
 
 ```text
 FOREIGN KEY (organization_id, doctor_id)
@@ -562,7 +561,7 @@ CHECK (
 Статус и время завершения обновляются одновременно.
 Soft delete не сбрасывает `status` и `completed_at`.
 
-### 8.4. Индексы — `Proposed`
+### 8.4. Индексы — `Accepted`
 
 ```text
 (organization_id, doctor_id, started_at DESC, id DESC)
@@ -588,6 +587,19 @@ Soft delete не сбрасывает `status` и `completed_at`.
 Приём удаляется через `deleted_at` и исключается из обычных списков.
 Строка, её статус и ссылки на неё сохраняются. Связанные медицинские сущности
 не удаляются каскадно.
+
+### 8.6. Возврат в черновик — `Accepted`
+
+Врач может явно вернуть завершённый приём в черновик для исправления:
+
+- `status = draft` и `completed_at = NULL` устанавливаются одним обновлением;
+- `started_at`, медицинские тексты и связи сохраняются;
+- при повторном завершении устанавливаются `status = completed` и новое
+  `completed_at` с соблюдением constraints раздела 8.3.
+
+В MVP предыдущий момент завершения не сохраняется: общая история отложена.
+Soft-deleted приём или приём удалённого пациента нельзя переоткрыть без
+предварительного восстановления соответствующей записи.
 
 <a id="diagnoses"></a>
 
@@ -643,7 +655,7 @@ CHECK (btrim(title) <> '')
 
 Название диагноза не может быть пустым или состоять только из пробелов.
 
-### 9.4. Индексы — `Proposed`
+### 9.4. Индексы — `Accepted`
 
 ```text
 (organization_id, patient_id, status, updated_at DESC, id)
@@ -661,17 +673,15 @@ CHECK (btrim(title) <> '')
 
 <a id="patient-change-events"></a>
 
-## 10. Изменения пациента — `patient_change_events` (`Proposed`)
+## 10. Изменения пациента — `patient_change_events` (`Deferred`)
 
 ### 10.1. Назначение
 
-Для значимых изменений
-медицинских данных предлагается единая append-only таблица пациента.
+Общая append-only история намеренно не реализуется в MVP. Таблица, её enum
+и индексы пока не создаются. Ниже сохранён проект будущей структуры.
 
-Изменение предметной записи и добавление события выполняются в одной
-транзакции. Событие сохраняет автора, время, объект и изменённые значения.
-История изменений является медицинскими данными и отделена от технического
-`audit_events`.
+Изменение предметной записи и добавление события выполняются в одной транзакции. Событие сохраняет автора, время, объект и изменённые значения.
+История изменений является медицинскими данными и отделена от технического `audit_events`.
 
 ### 10.2. Предлагаемые поля
 
@@ -682,16 +692,17 @@ CHECK (btrim(title) <> '')
 | `patient_id`      | `uuid`        |   no | Пациент, к которому относится изменение.                                 |
 | `doctor_id`       | `uuid`        |  yes | Автор изменения; правила системных событий требуют решения.              |
 | `encounter_id`    | `uuid`        |  yes | Приём, в котором выполнено изменение.                                    |
-| `entity_type`     | `text`        |   no | Тип изменённой сущности; допустимые значения ещё не утверждены.          |
+| `entity_type`     | `patient_change_entity_type` | no | Enum названий пяти таблиц MVP; набор расширяется позже. |
 | `entity_id`       | `uuid`        |   no | Идентификатор изменённой записи.                                         |
-| `action`          | `text`        |   no | Создание, изменение, удаление или восстановление; набор требует решения. |
+| `action`          | `patient_change_action` | no | Enum действия; имена значений пока Proposed. |
 | `changes`         | `jsonb`       |   no | Изменённые поля с прежними и новыми значениями.                          |
 | `created_at`      | `timestamptz` |   no | Время события.                                                           |
 
-`changes` — ограниченный versioned формат изменений, а не замена медицинских
-таблиц. Для диагноза он должен сохранять изменения `title`, `status` и
-`comment`. Правила для остальных сущностей, системных событий и исправлений
-истории — `Open`.
+`changes` — типизированный payload в `jsonb`, а не замена медицинских таблиц.
+Предполагается discriminated union / `oneOf` разных типов изменений для
+разных сущностей. Состав payload, сохраняемые поля и runtime validation
+определяются в коде при внедрении истории. Обязательные snapshots и точный
+формат здесь сейчас не фиксируются.
 
 ### 10.3. Предлагаемые связи и ограничения
 
@@ -731,7 +742,7 @@ FOREIGN KEY (organization_id, doctor_id)
 (organization_id, patient_id, entity_type, entity_id, created_at DESC, id DESC)
 ```
 
-История одной записи, например конкретного диагноза.
+История одной записи, например конкретного диагноза или назначения.
 
 <a id="documents"></a>
 
@@ -742,6 +753,8 @@ FOREIGN KEY (organization_id, doctor_id)
 Метаданные пользовательского документа и ссылка на private S3 object. Документ принадлежит пациенту и опционально связан с encounter. Сам файл в PostgreSQL не хранится.
 
 Document отвечает за файл, его метаданные и доступ.
+Замена исходного файла существующего документа запрещена (`Accepted`).
+Другой файл загружается как новый документ с новым `id` и `object_key`.
 
 ### 11.2. Поля
 
@@ -817,7 +830,7 @@ CHECK (size_bytes > 0)
 
 Фактический размер файла должен быть положительным.
 
-### 11.4. Индексы — `Proposed`
+### 11.4. Индексы — `Accepted`
 
 ```text
 (organization_id, patient_id, document_date DESC NULLS LAST, id)
@@ -835,7 +848,10 @@ CHECK (size_bytes > 0)
 
 <a id="lab-reports"></a>
 
-## 12. Лабораторные исследования — `lab_reports` (core `Accepted`, lifecycle `Open`)
+## 12. Лабораторные исследования — `lab_reports` (`Deferred`)
+
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
 ### 12.1. Назначение и кейсы
 
@@ -924,7 +940,10 @@ CHECK (
 
 <a id="observations"></a>
 
-## 13. Лабораторные результаты — `observations` (core `Accepted`, fidelity fields `Proposed`)
+## 13. Лабораторные результаты — `observations` (`Deferred`)
+
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
 ### 13.1. Назначение и кейсы
 
@@ -939,22 +958,22 @@ item до нормализации.
 
 | Поле              | Тип           | Null | Статус   | Назначение                             |
 | ----------------- | ------------- | ---: | -------- | -------------------------------------- |
-| `id`              | `uuid`        |   no | Accepted | Primary key.                           |
-| `organization_id` | `uuid`        |   no | Accepted | Tenant owner.                          |
-| `patient_id`      | `uuid`        |   no | Accepted | Пациент.                               |
-| `lab_report_id`   | `uuid`        |   no | Accepted | Исследование.                          |
-| `indicator_id`    | `uuid`        |   no | Accepted | Нормализованный показатель.            |
-| `value_numeric`   | `numeric`     |  yes | Accepted | Распознанное числовое значение.        |
-| `value_text`      | `text`        |  yes | Accepted | Качественный результат.                |
+| `id`              | `uuid`        |   no | Proposed | Primary key.                           |
+| `organization_id` | `uuid`        |   no | Proposed | Tenant owner.                          |
+| `patient_id`      | `uuid`        |   no | Proposed | Пациент.                               |
+| `lab_report_id`   | `uuid`        |   no | Proposed | Исследование.                          |
+| `indicator_id`    | `uuid`        |   no | Proposed | Нормализованный показатель.            |
+| `value_numeric`   | `numeric`     |  yes | Proposed | Распознанное числовое значение.        |
+| `value_text`      | `text`        |  yes | Proposed | Качественный результат.                |
 | `value_operator`  | enum          |  yes | Proposed | `<`, `<=`, `=`, `>=`, `>`.             |
 | `raw_value`       | `text`        |   no | Proposed | Исходное представление значения.       |
-| `unit`            | `text`        |  yes | Accepted | Единица как в источнике на MVP.        |
-| `reference_min`   | `numeric`     |  yes | Accepted | Нижняя числовая граница.               |
-| `reference_max`   | `numeric`     |  yes | Accepted | Верхняя числовая граница.              |
+| `unit`            | `text`        |  yes | Proposed | Исходная единица в будущем laboratory. |
+| `reference_min`   | `numeric`     |  yes | Proposed | Нижняя числовая граница.               |
+| `reference_max`   | `numeric`     |  yes | Proposed | Верхняя числовая граница.              |
 | `reference_text`  | `text`        |  yes | Proposed | Исходный сложный референс.             |
 | `source_flag`     | `text`        |  yes | Proposed | Флаг лаборатории: `H`, `L`, `+` и т.п. |
-| `measured_at`     | `timestamptz` |   no | Accepted | Время измерения/взятия для динамики.   |
-| `created_at`      | `timestamptz` |   no | Accepted | Время создания DB row.                 |
+| `measured_at`     | `timestamptz` |   no | Proposed | Время измерения/взятия для динамики.   |
+| `created_at`      | `timestamptz` |   no | Proposed | Время создания DB row.                 |
 
 ### 13.3. Связи и constraints
 
@@ -1002,7 +1021,7 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 
 - `raw_value` сохраняет `<0.01`, `не обнаружено`, `1:160` без потери смысла.
 - `value_numeric` и `value_text` — распарсенное значение в исходной единице.
-- `unit` на MVP содержит исходную единицу, а не обещает нормализацию.
+- В первой итерации laboratory `unit` содержит исходную единицу, а не обещает нормализацию.
 - `reference_min/max` выражены в той же единице, что `value_numeric`.
 - `reference_text` хранит сложные возрастные, половые или качественные нормы.
 - `source_flag` сохраняет оценку самой лаборатории и не вычисляется заново.
@@ -1038,7 +1057,10 @@ CHECK (value_operator IS NULL OR value_numeric IS NOT NULL)
 
 <a id="indicators"></a>
 
-## 14. Справочник показателей — `indicators` (минимальное ядро `Accepted`)
+## 14. Справочник показателей — `indicators` (`Deferred`)
+
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
 ### 14.1. Назначение
 
@@ -1088,7 +1110,10 @@ specimen/system не всегда должны объединяться на о�
 
 <a id="indicator-aliases"></a>
 
-## 15. Варианты названий показателей — `indicator_aliases` (`Proposed` для MVP normalization)
+## 15. Варианты названий показателей — `indicator_aliases` (`Deferred`)
+
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
 ### 15.1. Назначение
 
@@ -1138,6 +1163,9 @@ INDEX (normalized_alias)
 
 ## 16. Единицы измерения — `units`, `indicator_units` (`Deferred`)
 
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
+
 До нормализации единиц observation хранит исходный `unit text`.
 
 Предлагаемая будущая структура:
@@ -1168,8 +1196,7 @@ UCUM/LOINC mappings лучше хранить отдельными внешни�
 
 ### 17.1. Назначение и кейсы
 
-Полуструктурированное назначение. Создаётся во время encounter либо напрямую из
-карточки пациента. На MVP содержит тип, название и свободную инструкцию.
+Назначение препаратов, анализов, исследований и тп. Создаётся во время encounter либо напрямую из карточки пациента.
 
 ### 17.2. Поля
 
@@ -1179,9 +1206,9 @@ UCUM/LOINC mappings лучше хранить отдельными внешни�
 | `organization_id` | `uuid`                 |   no | Tenant owner.                        |
 | `patient_id`      | `uuid`                 |   no | Пациент.                             |
 | `encounter_id`    | `uuid`                 |  yes | Encounter создания, если есть.       |
-| `type`            | `medical_order_type`   |   no | Тип назначения.                      |
 | `title`           | `text`                 |   no | Название назначения.                 |
 | `instructions`    | `text`                 |  yes | Свободная инструкция.                |
+| `comment`         | `text`                 |  yes | Изменяемый комментарий врача.        |
 | `status`          | `medical_order_status` |   no | Текущее состояние.                   |
 | `start_date`      | `date`                 |  yes | Дата начала.                         |
 | `due_date`        | `date`                 |  yes | Плановая дата завершения/исполнения. |
@@ -1225,7 +1252,7 @@ CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date)
 
 Если обе даты указаны, срок исполнения не может быть раньше начала.
 
-### 17.4. Индексы — `Proposed`
+### 17.4. Индексы — `Accepted`
 
 ```text
 (organization_id, patient_id, created_at DESC, id)
@@ -1248,92 +1275,24 @@ CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date)
 
 Неудалённые назначения конкретного приёма; назначения без приёма исключены.
 
-### 17.5. История назначения — `Open`
+### 17.5. Комментарий и история
 
-`medical_order_notes` не сохраняет изменение `status`, `title` и
-`instructions`. До разрешения таких изменений нужно выбрать:
+`comment` хранит текущий текст и редактируется врачом. Отдельной таблицы
+заметок нет. `doctor_id` назначения остаётся автором создания.
 
-1. использовать предлагаемую общую `patient_change_events`;
-2. запретить изменение клинического содержания и создавать новую revision;
-3. считать audit достаточным, что не рекомендуется для медицинской истории.
+Общая история в `patient_change_events` — `Deferred`: в MVP прежние значения
+комментария и других полей не сохраняются. При внедрении истории состав
+типизированных изменений определяется в коде.
 
-Также для `completed` пока отсутствует `completed_at`.
-
-<a id="medical-order-notes"></a>
-
-## 18. Заметки по назначениям — `medical_order_notes` (core `Accepted`, tenant columns `Proposed`)
-
-### 18.1. Назначение и кейсы
-
-Append-only клинические наблюдения по назначению. Одно перезаписываемое поле
-comment не используется.
-
-```text
-18.09 "жалуется на тошноту"
-20.09 "снизили дозировку"
-02.10 "переносимость хорошая"
-```
-
-### 18.2. Поля
-
-| Поле               | Тип           | Null | Статус   | Назначение                                 |
-| ------------------ | ------------- | ---: | -------- | ------------------------------------------ |
-| `id`               | `uuid`        |   no | Accepted | Primary key.                               |
-| `organization_id`  | `uuid`        |   no | Proposed | Прямая tenant ownership.                   |
-| `patient_id`       | `uuid`        |   no | Proposed | Защита связи с encounter другого пациента. |
-| `medical_order_id` | `uuid`        |   no | Accepted | Назначение.                                |
-| `encounter_id`     | `uuid`        |  yes | Accepted | Encounter наблюдения.                      |
-| `text`             | `text`        |   no | Accepted | Текст наблюдения.                          |
-| `doctor_id`        | `uuid`        |   no | Accepted | Автор.                                     |
-| `created_at`       | `timestamptz` |   no | Accepted | Время события.                             |
-
-### 18.3. Рекомендуемые связи и constraints
-
-```text
-FOREIGN KEY (organization_id, patient_id, medical_order_id)
-  REFERENCES medical_orders(organization_id, patient_id, id)
-```
-
-Заметка относится к назначению того же пациента и организации.
-
-```text
-FOREIGN KEY (organization_id, patient_id, encounter_id)
-  REFERENCES encounters(organization_id, patient_id, id)
-```
-
-Если указан приём, он принадлежит тому же пациенту и организации.
-
-```text
-FOREIGN KEY (organization_id, doctor_id)
-  REFERENCES memberships(organization_id, user_id)
-```
-
-Врач — автор заметки имеет membership в организации назначения.
-
-```text
-CHECK (btrim(text) <> '')
-```
-
-Текст заметки не может быть пустым или состоять только из пробелов.
-
-### 18.4. Индексы — `Proposed`
-
-```text
-(medical_order_id, created_at, id)
-```
-
-Хронология заметок одного назначения.
-
-```text
-(encounter_id, created_at, id)
-  WHERE encounter_id IS NOT NULL
-```
-
-Заметки по назначениям во время конкретного приёма; записи без приёма исключены.
+`completed_at` в MVP не добавляется (`Accepted`). Статус `completed`
+не требует отдельной даты фактического выполнения.
 
 <a id="document-deletion"></a>
 
-## 19. Удаление документа и производные медицинские данные — `Open`
+## 18. Удаление документа и производные медицинские данные — `Deferred`
+
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
 Варианты:
 
@@ -1355,37 +1314,41 @@ CHECK (btrim(text) <> '')
 
 <a id="timeline"></a>
 
-## 20. Таймлайн пациента (timeline) — `Accepted` как read model
+## 19. Таймлайн пациента (timeline) — `Accepted` как read model
 
 Отдельная таблица timeline на текущем этапе не создаётся.
+
+Timeline доступен только для неудалённого пациента; удалённые записи его
+пользовательских сущностей исключаются из источников.
 
 Источники событий:
 
 ```text
 encounters.started_at
 documents.document_date / documents.created_at
-patient_change_events.created_at (Proposed)
 medical_orders.created_at
-medical_order_notes.created_at
-lab_reports.collected_at / reported_at / created_at
 ```
+
+После внедрения общей истории `patient_change_events` может стать ещё одним
+источником timeline; в текущем MVP её нет.
 
 На первом этапе используется `UNION ALL` read query с keyset pagination.
 Материализованный read model вводится только после измеренной проблемы
 производительности.
 
-Открытый UX-вопрос: документ laboratory и созданный из него `lab_report` могут
+Отложенный UX-вопрос: документ laboratory и созданный из него `lab_report` могут
 дать два события. Правило группировки/дедупликации задаётся presentation/read
 model, а не физическим удалением одного события.
 
 <a id="encounter-list"></a>
 
-## 21. Глобальный список приёмов (`encounters`)
+## 20. Глобальный список приёмов (`encounters`)
 
 Основной источник — `encounters`. Текущий экран показывает все приёмы
 конкретного врача по всем пациентам внутри выбранной организации.
 
-Обязательные условия: `organization_id`, `doctor_id`, `deleted_at IS NULL`.
+Обязательные условия: `organization_id`, `doctor_id`,
+`encounters.deleted_at IS NULL` и `patients.deleted_at IS NULL`.
 
 Фильтры:
 
@@ -1394,7 +1357,8 @@ model, а не физическим удалением одного событи
 - `status`;
 
 История внутри карточки пациента использует `organization_id`, `patient_id` и
-`deleted_at IS NULL`. Для неё не требуется фильтр по врачу; видимость приёмов
+`encounters.deleted_at IS NULL` и доступна только для неудалённого пациента.
+Для неё не требуется фильтр по врачу; видимость приёмов
 других врачей определяется access policy.
 
 Стабильная сортировка:
@@ -1407,12 +1371,16 @@ ORDER BY started_at DESC, id DESC
 
 <a id="async-processing"></a>
 
-## 22. Поддержка асинхронной обработки документов
+## 21. Поддержка OCR/extraction — `Deferred`
 
-### 22.1. Исходящие события — `outbox_events` (обязательно по Accepted ADR, exact schema `Proposed`)
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
 
-[ADR-0004](adr/0004-transactional-outbox.md) требует transactional outbox в
-первом production-like document slice.
+### 21.1. Исходящие события — `outbox_events` (`Deferred`, схема не утверждена)
+
+[ADR-0004](adr/0004-transactional-outbox.md) требует transactional outbox при
+внедрении document-processing pipeline, не при обычной загрузке файла.
+Фоновая очистка S3 остаётся нужна независимо от OCR; механизм пока `Open`.
 
 Предварительные поля:
 
@@ -1446,7 +1414,7 @@ OCR-текст и медицинские значения.
 отправлять, в порядке `available_at`, а затем `created_at`. Уже опубликованные
 события в индекс не входят.
 
-### 22.2. Задания обработки документов — `document_processing_jobs` (необходимость `Accepted`, schema `Open`)
+### 21.2. Задания обработки документов — `document_processing_jobs` (`Deferred`, схема не утверждена)
 
 Таблица принадлежит capability OCR/extraction, а не Documents. Задания создаются
 отдельной операцией после регистрации документа. Наличие заданий и их результат
@@ -1484,7 +1452,7 @@ UNIQUE (document_id, kind, attempt_number)
 
 <a id="audit-events"></a>
 
-## 23. События аудита — `audit_events` (обязательно до production, exact schema `Proposed`)
+## 22. События аудита — `audit_events` (обязательно до production, exact schema `Proposed`)
 
 Audit log отделён от application logs и является append-only control.
 
@@ -1506,8 +1474,9 @@ Audit должен покрывать как минимум:
 
 - создание, изменение и просмотр пациента;
 - upload, download и delete документа;
-- исправление медицинского результата;
-- генерацию отчёта.
+
+После внедрения соответствующих фич audit также покрывает исправление
+извлечённого медицинского результата и генерацию отчёта.
 
 Audit фиксирует факт и технический контекст действия, но не становится копией
 медицинской записи. `metadata` имеет строгую allowlist и не содержит ФИО,
@@ -1515,9 +1484,12 @@ Audit фиксирует факт и технический контекст д�
 
 <a id="reference-ranges"></a>
 
-## 24. Референсные диапазоны — `reference_ranges` (`Deferred`)
+## 23. Референсные диапазоны — `reference_ranges` (`Deferred`)
 
-На MVP reference range сохраняется snapshot-полями observation:
+Весь блок — `Deferred`: не входит в MVP. Описание ниже — неподтверждённый
+черновик будущей схемы; поля, связи и индексы сейчас не создаются.
+
+В первой итерации laboratory reference range предлагается сохранять snapshot-полями observation:
 
 ```text
 reference_min
@@ -1539,40 +1511,48 @@ Snapshot на observation всё равно сохраняется: послед
 
 <a id="mvp"></a>
 
-## 25. Что обязательно для MVP
+## 24. Состав первого MVP без OCR
 
-### 25.1. Уже `Accepted`
+### 24.1. Уже `Accepted`
 
-- `patients`;
-- `encounters`;
-- `diagnoses`;
-- `documents`;
-- `lab_reports`;
-- `observations`;
-- `indicators`;
-- `medical_orders` и `medical_order_notes`;
-- soft delete для пользовательских сущностей;
-- append-only history/note tables;
-- timeline как read model;
-- tenant filtering;
-- независимость хранения документов от OCR/extraction;
-- transactional outbox и audit для production-like document slice.
+- `patients`, `encounters`, `diagnoses`, `documents`, `medical_orders`;
+- изменяемый `comment` назначения, без типа и отдельной таблицы заметок;
+- UUID, `timestamptz` для моментов, `date` для календарных дат;
+- soft delete пользовательских сущностей, без каскадного удаления истории;
+- tenant filtering и составные FK для пациента/приёма;
+- документы через Nest API и private S3, независимо от OCR;
+- timeline как read model, отдельной таблицы нет;
+- экран всех приёмов врача и история приёмов пациента;
+- текущий набор индексов пяти сущностей как стартовый, с пересмотром при реализации;
+- отсутствие `completed_at` у назначений на MVP;
+- запрет замены исходного файла существующего документа;
+- явный возврат завершённого приёма в черновик с очисткой `completed_at`;
+- soft delete пациента без изменения дочерних записей, с блокированием
+  доступа к его данным и отдельным восстановлением.
 
-### 25.2. Рекомендуется подтвердить до реализации соответствующих блоков
+### 24.2. Требуют решения перед соответствующей реализацией
 
-- составные tenant FK;
-- `organization_id` и `patient_id` в append-only medical tables;
-- `raw_value`, `value_operator`, `reference_text`, `source_flag`;
-- `indicator_aliases`;
-- общую историю изменений пациента вместо отдельных history-таблиц;
-- историю изменения medical order;
-- модель исправления observations;
-- поведение derived data при удалении документа.
+- минимальная Identity-схема для FK организации и врача.
+
+`audit_events` обязателен до первого production release, даже без OCR.
+Для локального прототипа на synthetic data можно проектировать его отдельно.
+Без согласованного audit и остальных release gates реальные медицинские данные
+не используются.
+
+### 24.3. Не входит в первую схему — `Deferred`
+
+`lab_reports`, `observations`, `indicators`, `indicator_aliases`, `units`,
+`indicator_units`, `reference_ranges`, `document_processing_jobs`,
+`outbox_events` для OCR; лабораторные enum, индексы и candidate keys.
+Отдельно отложены `patient_change_events`, её enum и индексы.
+Все описания этой фичи сохранены для будущего обсуждения, но не утверждены
+для реализации. Надёжная очистка S3 не отложена вместе с OCR.
 
 <a id="later"></a>
 
-## 26. Что лучше добавить позже
+## 25. Что лучше добавить позже
 
+- общая история `patient_change_events` с типизированными payload в коде;
 - нормализованный справочник units и conversions;
 - UCUM/LOINC mappings;
 - specimen/system/method у indicators;
@@ -1590,18 +1570,38 @@ Snapshot на observation всё равно сохраняется: послед
 
 <a id="open-decisions"></a>
 
-## 27. Реестр открытых решений
+## 26. Решения перед созданием схемы и отложенные вопросы
 
-| ID     | Решение                                               | Рекомендуемый следующий блок |
-| ------ | ----------------------------------------------------- | ---------------------------- |
-| DB-001 | Составные tenant FK и tenant columns в history/note.  | Tenant integrity             |
-| DB-006 | Формат и scope общей истории `patient_change_events`. | Patient history              |
-| DB-008 | Lab report source, verification и time precision.     | Laboratory                   |
-| DB-009 | Observation raw/reference/operator fields и XOR.      | Laboratory                   |
-| DB-010 | Observation correction/reprocessing model.            | Laboratory                   |
-| DB-011 | Indicator specimen/system boundary.                   | Indicators                   |
-| DB-012 | Medical order status/content history и completed_at.  | Orders                       |
-| DB-013 | Derived data после soft delete документа.             | Documents/Laboratory         |
-| DB-014 | Exact outbox/job/audit schemas.                       | Async/Audit                  |
+### 26.1. Открытые вопросы текущего MVP
 
-<a id="review-order"></a>
+| ID      | Решение                                                                                                                                                                                  | Предложение — не принято автоматически                                                                                                                                                                                                  |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MVP-001 | Минимальные `organizations`, `users`, `memberships` и FK `doctor_id`. Сейчас в коде есть только `patients`, без родительских таблиц.                                                     | Согласовать минимальную Identity-схему, создать родительские таблицы; membership деактивировать, а не удалять. Не создавать фиктивных пользователей/организации ради FK.                                                                |
+
+Принцип составных tenant/patient FK уже подтверждён и больше не является
+открытым вопросом. Дополнительные UNIQUE создаются только под используемые FK.
+Генерация UUID, обновление `updated_at` и defaults enum фиксируются при
+реализации; отдельного продуктового обсуждения не требуют.
+
+### 26.2. До файлового workflow и production, не блокируют описание пяти таблиц
+
+| ID      | Решение                                                                                        | Когда требуется                                                                                                                  |
+| ------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| OPS-001 | Retention файлов, окно восстановления, надёжная фоновая S3-очистка с retries и orphan cleanup. | До физического удаления файлов; механизм нельзя считать частью отложенного OCR. Может потребовать отдельной технической таблицы. |
+| OPS-002 | Точная схема `audit_events`, события, индексы, grants и retention.                             | До первого production release. Не заменять клинической `patient_change_events`.                                                  |
+| OPS-003 | Authentication/session/active organization и access policies.                                  | До multi-user или реальных данных; схема sessions проектируется с Identity, не угадывается сейчас.                               |
+| OPS-004 | Compliance, согласия, сроки хранения, backup/restore и остальные release gates baseline.       | До реальных медицинских данных.                                                                                                  |
+
+### 26.3. Вопросы отложенных фич — `Deferred`
+
+| ID     | Решение                                                           |
+| ------ | ----------------------------------------------------------------- |
+| DB-006 | Общая история: payload/union, правила событий и сохраняемых полей определяются в коде при внедрении. |
+| DB-008 | Lab report source, verification и точность времени.               |
+| DB-009 | Observation raw/reference/operator fields и XOR.                  |
+| DB-010 | Исправления и повторная обработка observations.                   |
+| DB-011 | Indicator specimen/system boundary, aliases и единицы.            |
+| DB-013 | Производные медицинские данные после удаления документа.          |
+| DB-014 | Точные outbox/job schemas, запуск OCR, retries и идемпотентность. |
+
+Эти вопросы не блокируют создание схемы текущего MVP.
