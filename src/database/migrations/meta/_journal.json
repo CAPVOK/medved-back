@@ -15,6 +15,13 @@
       "when": 1789243920494,
       "tag": "0001_confused_cammi",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791567421537,
+      "tag": "0002_unique_the_leader",
+      "breakpoints": true
     }
   ]
 }

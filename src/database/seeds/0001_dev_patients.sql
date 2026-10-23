@@ -1,11 +1,10 @@
--- Synthetic-данные для local/staging.
--- organization_id совпадает с DEV_ORGANIZATION_ID в
--- src/modules/patients/dev-tenant.ts — заглушкой до Identity-модуля.
-DELETE FROM patients;
+-- Synthetic, isolated legacy tenant; never attached to a doctor automatically.
+INSERT INTO organizations (id, active)
+VALUES ('00000000-0000-4000-8000-000000000001', false)
+ON CONFLICT DO NOTHING;
 
-INSERT INTO patients (organization_id, display_name) VALUES
-  ('00000000-0000-4000-8000-000000000001', 'Тестов Тест Тестович'),
-  ('00000000-0000-4000-8000-000000000001', 'Иванов Иван Иванович'),
-  ('00000000-0000-4000-8000-000000000001', 'Петрова Мария Сергеевна'),
-  ('00000000-0000-4000-8000-000000000001', 'Сидоров Пётр Александрович'),
-  ('00000000-0000-4000-8000-000000000001', 'Кузнецова Анна Дмитриевна');
+INSERT INTO patients (organization_id, display_name)
+SELECT '00000000-0000-4000-8000-000000000001', 'Синтетический пациент'
+WHERE NOT EXISTS (
+  SELECT 1 FROM patients WHERE organization_id = '00000000-0000-4000-8000-000000000001'
+);

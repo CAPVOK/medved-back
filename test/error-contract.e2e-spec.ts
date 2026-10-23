@@ -1,3 +1,4 @@
+import { testHeaders } from './support/auth.fixture.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { createTestApp, resetDatabase } from './support/e2e-app.js';
@@ -12,7 +13,7 @@ describe('Error contract (e2e)', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp(true);
   });
 
   afterAll(async () => {
@@ -22,6 +23,7 @@ describe('Error contract (e2e)', () => {
 
   it('wraps every error in { code, message, requestId }', async () => {
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'GET',
       url: '/api/v1/patients/1b2ffbd4-9a4f-4c9e-8f0a-2c7a5f6d1e3b',
     });
@@ -37,6 +39,7 @@ describe('Error contract (e2e)', () => {
 
   it('returns a requestId that matches the x-request-id header', async () => {
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'GET',
       url: '/api/v1/patients/not-a-uuid',
     });
@@ -53,7 +56,7 @@ describe('Error contract (e2e)', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/v1/patients/not-a-uuid',
-      headers: { 'x-request-id': inbound },
+      headers: { ...testHeaders(app), 'x-request-id': inbound },
     });
 
     expect(response.json().error.requestId).toBe(inbound);
@@ -62,6 +65,7 @@ describe('Error contract (e2e)', () => {
 
   it('translates a framework 404 instead of forwarding its message', async () => {
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'GET',
       url: '/api/v1/unknown-route',
     });
@@ -81,6 +85,7 @@ describe('Error contract (e2e)', () => {
     const patientName = 'Иванов Иван Иванович';
 
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'POST',
       url: '/api/v1/patients',
       payload: { displayName: patientName.repeat(20) },
@@ -94,7 +99,7 @@ describe('Error contract (e2e)', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/v1/patients/not-a-uuid',
-      headers: { 'x-request-id': 'bad id with spaces' },
+      headers: { ...testHeaders(app), 'x-request-id': 'bad id with spaces' },
     });
 
     expect(response.json().error.requestId).not.toBe('bad id with spaces');

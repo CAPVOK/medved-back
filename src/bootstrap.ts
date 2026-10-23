@@ -1,3 +1,5 @@
+import cookie from '@fastify/cookie';
+import { AppConfig } from './config/index.js';
 import { ValidationPipe } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -25,8 +27,12 @@ import {
  * `GlobalExceptionFilter`. `onSend` hook возвращает тот же `requestId` в
  * заголовке `x-request-id` на любом ответе — успешном и ошибочном.
  */
-export function createAdapter(): FastifyAdapter {
+export function createAdapter(
+  trustedProxy: string | false = false,
+): FastifyAdapter {
   const adapter = new FastifyAdapter({
+    trustProxy: trustedProxy,
+    bodyLimit: 1_048_576,
     genReqId: (request: FastifyRequest['raw']) =>
       resolveRequestId(request.headers),
   });
@@ -50,6 +56,7 @@ export function createAdapter(): FastifyAdapter {
       done: (error: Error | null, payload?: unknown) => void,
     ) => {
       reply.header(REQUEST_ID_HEADER, request.id);
+      reply.header('Cache-Control', 'no-store');
       done(null, payload);
     },
   );
@@ -64,6 +71,7 @@ export function createAdapter(): FastifyAdapter {
  * работает в production.
  */
 export function configureApp(app: NestFastifyApplication): void {
+  void app.register(cookie);
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
@@ -79,7 +87,7 @@ export function configureApp(app: NestFastifyApplication): void {
   // никогда не вызывается при остановке процесса
   app.enableShutdownHooks();
 
-  setupSwagger(app);
+  if (app.get(AppConfig).environment !== 'production') setupSwagger(app);
 }
 
 /**
@@ -88,6 +96,11 @@ export function configureApp(app: NestFastifyApplication): void {
 function setupSwagger(app: NestFastifyApplication): void {
   const config = new DocumentBuilder()
     .setTitle('Medved API')
+    .addCookieAuth(
+      app.get(AppConfig).sessionCookieName,
+      { type: 'apiKey', in: 'cookie' },
+      'session',
+    )
     .setVersion('0.0.1')
     .build();
 

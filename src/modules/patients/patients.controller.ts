@@ -9,10 +9,14 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { ApiDoc } from '../../core/openapi/index.js';
 import { ParseUuidPipe } from '../../core/validation/index.js';
-import { DEV_ORGANIZATION_ID } from './dev-tenant.js';
+import {
+  CurrentIdentity,
+  RequirePermission,
+  type SessionIdentity,
+} from '../identity/index.js';
 import { CreatePatientDto } from './dto/create-patient.dto.js';
 import { PatientResponseDto } from './dto/patient-response.dto.js';
 import { UpdatePatientDto } from './dto/update-patient.dto.js';
@@ -24,11 +28,13 @@ const PATIENT_ID_PARAM = {
 };
 
 @ApiTags('Patients')
+@ApiCookieAuth('session')
 @Controller('patients')
 export class PatientsController {
   constructor(private readonly patientsService: PatientsService) {}
 
   @Get()
+  @RequirePermission('patients:read')
   @ApiDoc({
     summary: 'Список пациентов',
     response: {
@@ -37,11 +43,14 @@ export class PatientsController {
       type: [PatientResponseDto],
     },
   })
-  findAll(): Promise<PatientResponseDto[]> {
-    return this.patientsService.findAll(DEV_ORGANIZATION_ID);
+  findAll(
+    @CurrentIdentity() identity: SessionIdentity,
+  ): Promise<PatientResponseDto[]> {
+    return this.patientsService.findAll(identity.organizationId);
   }
 
   @Get(':patientId')
+  @RequirePermission('patients:read')
   @ApiDoc({
     summary: 'Получить пациента',
     params: [PATIENT_ID_PARAM],
@@ -59,12 +68,14 @@ export class PatientsController {
     ],
   })
   findOne(
+    @CurrentIdentity() identity: SessionIdentity,
     @Param('patientId', ParseUuidPipe) patientId: string,
   ): Promise<PatientResponseDto> {
-    return this.patientsService.findOne(patientId, DEV_ORGANIZATION_ID);
+    return this.patientsService.findOne(patientId, identity.organizationId);
   }
 
   @Post()
+  @RequirePermission('patients:write')
   @ApiDoc({
     summary: 'Создать пациента',
     response: {
@@ -74,11 +85,15 @@ export class PatientsController {
     },
     errors: [{ status: 400, description: 'Данные не прошли валидацию.' }],
   })
-  create(@Body() body: CreatePatientDto): Promise<PatientResponseDto> {
-    return this.patientsService.create(body, DEV_ORGANIZATION_ID);
+  create(
+    @Body() body: CreatePatientDto,
+    @CurrentIdentity() identity: SessionIdentity,
+  ): Promise<PatientResponseDto> {
+    return this.patientsService.create(body, identity.organizationId);
   }
 
   @Patch(':patientId')
+  @RequirePermission('patients:write')
   @ApiDoc({
     summary: 'Обновить пациента',
     params: [PATIENT_ID_PARAM],
@@ -93,13 +108,19 @@ export class PatientsController {
     ],
   })
   update(
+    @CurrentIdentity() identity: SessionIdentity,
     @Param('patientId', ParseUuidPipe) patientId: string,
     @Body() body: UpdatePatientDto,
   ): Promise<PatientResponseDto> {
-    return this.patientsService.update(patientId, body, DEV_ORGANIZATION_ID);
+    return this.patientsService.update(
+      patientId,
+      body,
+      identity.organizationId,
+    );
   }
 
   @Delete(':patientId')
+  @RequirePermission('patients:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiDoc({
     summary: 'Удалить пациента',
@@ -113,7 +134,10 @@ export class PatientsController {
       { status: 404, description: 'Пациент не найден.' },
     ],
   })
-  delete(@Param('patientId', ParseUuidPipe) patientId: string): Promise<void> {
-    return this.patientsService.delete(patientId, DEV_ORGANIZATION_ID);
+  delete(
+    @Param('patientId', ParseUuidPipe) patientId: string,
+    @CurrentIdentity() identity: SessionIdentity,
+  ): Promise<void> {
+    return this.patientsService.delete(patientId, identity.organizationId);
   }
 }

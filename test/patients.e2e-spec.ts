@@ -1,3 +1,4 @@
+import { testHeaders } from './support/auth.fixture.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { createTestApp, resetDatabase } from './support/e2e-app.js';
@@ -9,7 +10,7 @@ describe('Patients (e2e)', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp(true);
   });
 
   afterAll(async () => {
@@ -20,6 +21,7 @@ describe('Patients (e2e)', () => {
   describe('POST /api/v1/patients', () => {
     it('creates a patient and returns the response contract', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'POST',
         url: '/api/v1/patients',
         payload: { displayName: 'Тестовый пациент' },
@@ -37,6 +39,7 @@ describe('Patients (e2e)', () => {
 
     it('rejects an empty displayName with a field error', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'POST',
         url: '/api/v1/patients',
         payload: { displayName: '' },
@@ -53,6 +56,7 @@ describe('Patients (e2e)', () => {
 
     it('rejects an unknown property', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'POST',
         url: '/api/v1/patients',
         payload: { displayName: 'Тест', role: 'admin' },
@@ -68,6 +72,7 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'Пациент из списка');
 
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: '/api/v1/patients',
       });
@@ -82,6 +87,7 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'Запрошенный пациент');
 
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: `/api/v1/patients/${created.id}`,
       });
@@ -92,6 +98,7 @@ describe('Patients (e2e)', () => {
 
     it('reports a missing patient with the domain code', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: `/api/v1/patients/${UNKNOWN_PATIENT_ID}`,
       });
@@ -107,6 +114,7 @@ describe('Patients (e2e)', () => {
 
     it('rejects a malformed patientId as a field error', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: '/api/v1/patients/1234',
       });
@@ -126,6 +134,7 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'До обновления');
 
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'PATCH',
         url: `/api/v1/patients/${created.id}`,
         payload: { displayName: 'После обновления' },
@@ -144,6 +153,7 @@ describe('Patients (e2e)', () => {
 
     it('reports a missing patient with the domain code', async () => {
       const response = await app.inject({
+        headers: testHeaders(app),
         method: 'PATCH',
         url: `/api/v1/patients/${UNKNOWN_PATIENT_ID}`,
         payload: { displayName: 'Новое имя' },
@@ -161,6 +171,7 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'На удаление');
 
       const deleteResponse = await app.inject({
+        headers: testHeaders(app),
         method: 'DELETE',
         url: `/api/v1/patients/${created.id}`,
       });
@@ -168,6 +179,7 @@ describe('Patients (e2e)', () => {
       expect(deleteResponse.statusCode).toBe(204);
 
       const getResponse = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: `/api/v1/patients/${created.id}`,
       });
@@ -179,11 +191,13 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'Скрытый после удаления');
 
       await app.inject({
+        headers: testHeaders(app),
         method: 'DELETE',
         url: `/api/v1/patients/${created.id}`,
       });
 
       const listResponse = await app.inject({
+        headers: testHeaders(app),
         method: 'GET',
         url: '/api/v1/patients',
       });
@@ -197,10 +211,12 @@ describe('Patients (e2e)', () => {
       const created = await createPatient(app, 'Дважды удаляемый');
 
       await app.inject({
+        headers: testHeaders(app),
         method: 'DELETE',
         url: `/api/v1/patients/${created.id}`,
       });
       const secondDelete = await app.inject({
+        headers: testHeaders(app),
         method: 'DELETE',
         url: `/api/v1/patients/${created.id}`,
       });

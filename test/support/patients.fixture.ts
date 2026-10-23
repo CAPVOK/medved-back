@@ -1,3 +1,4 @@
+import { testHeaders } from './auth.fixture.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import type { PatientResponseDto } from '../../src/modules/patients/index.js';
@@ -13,6 +14,7 @@ export async function createPatient(
   displayName = 'Тестовый пациент',
 ): Promise<PatientResponseDto> {
   const response = await app.inject({
+    headers: testHeaders(app),
     method: 'POST',
     url: '/api/v1/patients',
     payload: { displayName },

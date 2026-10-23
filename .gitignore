@@ -3,6 +3,10 @@
 /node_modules
 /build
 /tmp
+*.tsbuildinfo
+
+# Local agent settings
+.claude/settings.local.json
 
 # Logs
 logs

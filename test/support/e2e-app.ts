@@ -1,3 +1,13 @@
+import { authorizeTestApp } from './auth.fixture.js';
+import { assertTestDatabase } from './test-database.js';
+import {
+  authRateLimits,
+  memberships,
+  organizations,
+  passwordCredentials,
+  sessions,
+  users,
+} from '../../src/database/index.js';
 import { Test } from '@nestjs/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
@@ -18,7 +28,10 @@ import {
  * afterAll(async () => { await resetDatabase(app); await app.close(); });
  * ```
  */
-export async function createTestApp(): Promise<NestFastifyApplication> {
+export async function createTestApp(
+  authenticated = false,
+): Promise<NestFastifyApplication> {
+  assertTestDatabase();
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -31,6 +44,7 @@ export async function createTestApp(): Promise<NestFastifyApplication> {
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 
+  if (authenticated) await authorizeTestApp(app);
   return app;
 }
 
@@ -43,7 +57,14 @@ export async function createTestApp(): Promise<NestFastifyApplication> {
 export async function resetDatabase(
   app: NestFastifyApplication,
 ): Promise<void> {
+  assertTestDatabase();
   const db = app.get<Database>(DATABASE_CONNECTION);
 
   await db.delete(patients);
+  await db.delete(sessions);
+  await db.delete(passwordCredentials);
+  await db.delete(memberships);
+  await db.delete(users);
+  await db.delete(organizations);
+  await db.delete(authRateLimits);
 }

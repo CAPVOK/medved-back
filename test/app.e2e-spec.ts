@@ -1,3 +1,4 @@
+import { testHeaders } from './support/auth.fixture.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { createTestApp, resetDatabase } from './support/e2e-app.js';
@@ -12,7 +13,7 @@ describe('App (e2e)', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp(true);
   });
 
   afterAll(async () => {
@@ -22,6 +23,7 @@ describe('App (e2e)', () => {
 
   it('boots and serves a known route', async () => {
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'GET',
       url: '/api/v1/patients',
     });
@@ -31,6 +33,7 @@ describe('App (e2e)', () => {
 
   it('answers an unknown route with the shared error contract', async () => {
     const response = await app.inject({
+      headers: testHeaders(app),
       method: 'GET',
       url: '/api/v1/does-not-exist',
     });

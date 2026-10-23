@@ -144,7 +144,7 @@ OCR/extraction, лабораторные исследования и резул�
 
 Составные FK проверяют совпадение организации, а при ссылке на приём — также
 пациента. Необходимость этих проверок подтверждена. FK авторства зависит от
-минимальной Identity-схемы из раздела 6 и пока остаётся `Proposed`.
+минимальной Identity-схемы из раздела 6; решение принято в ADR-0010.
 
 Candidate keys для текущих медицинских связей:
 
@@ -244,9 +244,9 @@ Encounter не владеет всей медицинской историей. 
 
 | Таблица / сущность         | Русское название                     | Статус в схеме                                          |
 | -------------------------- | ------------------------------------ | ------------------------------------------------------- |
-| `organizations`            | Организации                          | Граница tenant; точная схема открыта.                   |
-| `users`                    | Пользователи                         | Глобальные учётные записи; точная схема открыта.        |
-| `memberships`              | Участие пользователя в организации   | Связь пользователя и организации; точная схема открыта. |
+| `organizations`            | Организации                          | Граница tenant; Схема принята в разделе 6.                   |
+| `users`                    | Пользователи                         | Глобальные учётные записи; Схема принята в разделе 6.        |
+| `memberships`              | Участие пользователя в организации   | Связь пользователя и организации; Схема принята в разделе 6. |
 | `patients`                 | Пациенты                             | Основная таблица.                                       |
 | `encounters`               | Приёмы                               | Основная таблица.                                       |
 | `diagnoses`                | Диагнозы                             | Текущее состояние.                                      |
@@ -358,55 +358,38 @@ soft delete. Enum не создаётся в MVP.
 
 ## 6. Пользователи, организации и участие в них (Identity)
 
-### 6.1. Статус
+### 6.1. Закрытый пилот — `Accepted`, ADR-0010
 
-`Organization`, `User` и `Membership` как отдельные сущности — `Accepted` в
-architecture baseline. Точные поля и схема roles/permissions — `Open` и будут прорабатываться вместе с Identity-модулем.
+Оператор создаёт врача и отдельный кабинет. Публичной регистрации и сотрудников
+нет. `users.id` стабилен и не зависит от email/пароля или будущего OIDC subject.
 
-Медицинская схема предполагает следующий минимальный контракт:
+| Таблица | Поля и ограничения |
+| --- | --- |
+| `users` | UUID id, нормализованный уникальный email, active, created_at |
+| `organizations` | UUID id, active, created_at |
+| `memberships` | UUID id, user_id FK, organization_id FK, role=doctor, active; UNIQUE(organization_id, user_id); один active membership на user (partial UNIQUE) |
+| `password_credentials` | user_id PK/FK, password_hash (Argon2id), must_change_password, updated_at |
+| `sessions` | token_hash PK (SHA-256 случайного 256-bit секрета), user_id FK, membership_id FK, created_at, expires_at, idle_expires_at; индексы user_id и expires_at |
+| `auth_rate_limits` | key PK (хеш scope/account/IP), count, expires_at; индекс expires_at |
 
-```text
-organizations   # организации
-  id uuid PK
+Session lookup также проверяет, что membership принадлежит пользователю.
+Вход разрешён только при active user, membership и organization. Организация
+извлекается из сессии и проверенного membership, не из входных DTO.
+Начальный/сброшенный пароль требует смены до доступа к пациентам. Смена/сброс
+отзывает все сессии. Абсолютный срок по умолчанию 12 часов, inactivity 30 минут.
+Сессии и rate-limit buckets — технические удаляемые записи, не медицинская история.
 
-users           # пользователи
-  id uuid PK
+При добавлении FK к patients миграция сохраняет ранее использованные
+organization_id как неактивные организации без memberships. Старые dev-данные
+не удаляются и не передаются новому пользователю автоматически.
 
-memberships     # участие пользователя в организации
-  id uuid PK
-  organization_id uuid FK -> organizations.id
-  user_id uuid FK -> users.id
-  status active | inactive  # действует | прекращено
-```
+### 6.2. Авторство — `Accepted`
 
-```text
-UNIQUE (organization_id, user_id)
-```
-
-Один пользователь имеет одну membership-запись в конкретной организации.
-
-TODO: нужно обсудить пояснить
-
-`doctor_id` в медицинских таблицах ссылается на `users.id`: в `encounters`
-это врач приёма, в остальных таблицах с полем авторства — врач, создавший запись
-или инициировавший загрузку. Автор создания не меняется при редактировании.
-В техническом аудите `actor_user_id` сохраняется для любого пользователя или
-системного действия.
-
-### 6.2. Actor constraint — `Proposed`
-
-Для tenant-owned строк предлагается FK:
-
-```text
-(organization_id, actor_user_id)
-  -> memberships(organization_id, user_id)
-```
-
-Он гарантирует, что actor хотя бы существовал в организации. Активность
-membership в момент операции дополнительно проверяет service. Membership с
-историческими ссылками не удаляется физически, а деактивируется.
-
-TODO: нужно обсудить пояснить
+`doctor_id` ссылается на `users.id`; составной FK
+`(organization_id, doctor_id) -> memberships(organization_id, user_id)`
+подтверждает существование участия врача в организации. Membership не удаляется
+физически; активность и права проверяются приложением при операции. Авторство
+не является самостоятельным правилом видимости записи.
 
 <a id="patients"></a>
 
@@ -539,7 +522,7 @@ FOREIGN KEY (organization_id, doctor_id)
   REFERENCES memberships(organization_id, user_id)
 ```
 
-Врач имеет membership в организации приёма (`Proposed`); активность и права проверяет приложение.
+Врач имеет membership в организации приёма (`Accepted`); активность и права проверяет приложение.
 
 ```text
 CHECK (completed_at IS NULL OR completed_at >= started_at)
@@ -644,10 +627,10 @@ FOREIGN KEY (organization_id, patient_id, created_encounter_id)
 
 ```text
 FOREIGN KEY (organization_id, doctor_id)
-  REFERENCES memberships(organization_id, user_id)        # Proposed
+  REFERENCES memberships(organization_id, user_id)        # Accepted
 ```
 
-Врач — автор диагноза имеет membership в его организации (`Proposed`).
+Врач — автор диагноза имеет membership в его организации (`Accepted`).
 
 ```text
 CHECK (btrim(title) <> '')
@@ -795,10 +778,10 @@ FOREIGN KEY (organization_id, patient_id, encounter_id)
 
 ```text
 FOREIGN KEY (organization_id, doctor_id)
-  REFERENCES memberships(organization_id, user_id)        # Proposed
+  REFERENCES memberships(organization_id, user_id)        # Accepted
 ```
 
-Врач, инициировавший загрузку, имеет membership в организации документа (`Proposed`).
+Врач, инициировавший загрузку, имеет membership в организации документа (`Accepted`, ADR-0010).
 
 ```text
 UNIQUE (object_key)
@@ -1235,10 +1218,10 @@ FOREIGN KEY (organization_id, patient_id, encounter_id)
 
 ```text
 FOREIGN KEY (organization_id, doctor_id)
-  REFERENCES memberships(organization_id, user_id)        # Proposed
+  REFERENCES memberships(organization_id, user_id)        # Accepted
 ```
 
-Врач — автор назначения имеет membership в его организации (`Proposed`).
+Врач — автор назначения имеет membership в его организации (`Accepted`).
 
 ```text
 CHECK (btrim(title) <> '')
@@ -1532,7 +1515,7 @@ Snapshot на observation всё равно сохраняется: послед
 
 ### 24.2. Требуют решения перед соответствующей реализацией
 
-- минимальная Identity-схема для FK организации и врача.
+- минимальная Identity-схема принята в ADR-0010 и разделе 6.
 
 `audit_events` обязателен до первого production release, даже без OCR.
 Для локального прототипа на synthetic data можно проектировать его отдельно.
@@ -1576,7 +1559,7 @@ Snapshot на observation всё равно сохраняется: послед
 
 | ID      | Решение                                                                                                                                                                                  | Предложение — не принято автоматически                                                                                                                                                                                                  |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MVP-001 | Минимальные `organizations`, `users`, `memberships` и FK `doctor_id`. Сейчас в коде есть только `patients`, без родительских таблиц.                                                     | Согласовать минимальную Identity-схему, создать родительские таблицы; membership деактивировать, а не удалять. Не создавать фиктивных пользователей/организации ради FK.                                                                |
+| MVP-001 (закрыт, ADR-0010) | Минимальные `organizations`, `users`, `memberships` и FK `doctor_id`. Identity-таблицы реализованы вместе с локальным входом.                                                     | Принято в разделе 6. Membership деактивируется. Существующие tenant IDs сохраняются неактивными без выдачи доступа.                                                                |
 
 Принцип составных tenant/patient FK уже подтверждён и больше не является
 открытым вопросом. Дополнительные UNIQUE создаются только под используемые FK.
@@ -1589,7 +1572,7 @@ Snapshot на observation всё равно сохраняется: послед
 | ------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | OPS-001 | Retention файлов, окно восстановления, надёжная фоновая S3-очистка с retries и orphan cleanup. | До физического удаления файлов; механизм нельзя считать частью отложенного OCR. Может потребовать отдельной технической таблицы. |
 | OPS-002 | Точная схема `audit_events`, события, индексы, grants и retention.                             | До первого production release. Не заменять клинической `patient_change_events`.                                                  |
-| OPS-003 | Authentication/session/active organization и access policies.                                  | До multi-user или реальных данных; схема sessions проектируется с Identity, не угадывается сейчас.                               |
+| OPS-003 (закрыт для пилота, ADR-0010) | Authentication/session/active organization и access policies.                                  | Принято для пилота в ADR-0010. Совместная работа и несколько кабинетов требуют расширения.                               |
 | OPS-004 | Compliance, согласия, сроки хранения, backup/restore и остальные release gates baseline.       | До реальных медицинских данных.                                                                                                  |
 
 ### 26.3. Вопросы отложенных фич — `Deferred`

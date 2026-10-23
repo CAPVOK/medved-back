@@ -16,5 +16,25 @@ services:
       timeout: 5s
       retries: 10
 
+  # Отдельный инстанс для e2e: прогон очищает таблицы целиком, поэтому он не
+  # может делить базу с рабочей. Данные лежат в tmpfs и исчезают вместе с
+  # контейнером — состояние между прогонами не накапливается.
+  postgres-test:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: medved
+      POSTGRES_PASSWORD: medved
+      POSTGRES_DB: medved_auth_test
+    ports:
+      - '127.0.0.1:55439:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U medved -d medved_auth_test']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   postgres-data:

@@ -26,3 +26,17 @@
 - Never put medical data, OCR text, credentials, cookies, or tokens in logs, errors, URLs, fixtures, or tests.
 - Use synthetic data outside production.
 - Run the relevant existing lint, typecheck, and test scripts after code changes. Do not invent or add tooling solely to satisfy this instruction.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as markdown files under `.scratch/<feature-slug>/` in this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles, using the default label strings. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -61,7 +61,7 @@ NestJS ──── RabbitMQ ────► Python worker
 
 ### Provisional
 
-Владелец OIDC flow, Keycloak tokens и server-side session пока не выбран. Схема не утверждает, что BFF находится в SvelteKit или Nest.
+Nest владеет server-side session; локальный вход закрытого пилота принят в ADR-0010.
 
 ---
 
@@ -196,7 +196,7 @@ Billing, Notifications, Integrations, Subscriptions и Entitlements.
 - Tenant isolation проверяется authorization policy; deny by default.
 - Repository — единственный слой, обращающийся к Drizzle; `organization_id` входит в каждый запрос repository к tenant-owned таблице.
 
-До Identity-модуля `organization_id` берётся из фиксированной константы в модуле (`DEV_ORGANIZATION_ID`), а не из authorization policy — replacement на auth guard/сессию является частью Identity-модуля, а не отдельной миграцией схемы.
+`organization_id` берётся только из проверенного session/membership context (ADR-0010).
 
 Предварительные сущности:
 
@@ -209,7 +209,7 @@ Deferred: patient_change_events
 lab_reports, observations, indicators, indicator_aliases
 units, indicator_units, reference_ranges, document_processing_jobs, outbox_events
 
-sessions # с проектированием Identity/session flow
+sessions, password_credentials, auth_rate_limits # ADR-0010
 ```
 
 Это не утверждённая database schema.
@@ -217,7 +217,7 @@ sessions # с проектированием Identity/session flow
 ### Provisional
 
 - Один user сможет иметь несколько memberships.
-- Способ выбора active organization пока не выбран.
+- В пилоте организация определяется единственным активным membership; переключение отложено.
 - «Patient assigned to doctor» — только пример policy, не принятое продуктовое требование.
 
 ---
@@ -259,28 +259,23 @@ sessions # с проектированием Identity/session flow
 
 ## 10. Authentication и sessions
 
-### Accepted
+### Accepted — [ADR-0010](docs/adr/0010-local-authentication-for-closed-pilot.md)
 
-- Self-hosted Keycloak в инфраструктуре РФ.
-- OIDC Authorization Code Flow + PKCE.
-- Browser не хранит access/refresh tokens в JavaScript-accessible storage.
-- Identity lifecycle, пароли, reset, verification, brute-force protection и MFA/passkeys принадлежат Keycloak.
-- Итоговая browser session использует `HttpOnly`, `Secure` и корректно scoped `SameSite` cookie.
-- Redis не требуется без измеримой причины.
+- Закрытый пилот: локальный email/password вход, выдача доступа оператором.
+- Nest владеет auth/session flow; PostgreSQL хранит серверные сессии.
+- Argon2id; начальный пароль обязательно меняется перед доступом к данным.
+- Cookie HttpOnly, Secure на HTTPS, SameSite=Lax, Path=/, без Domain.
+- Same-origin routing и Origin + custom-header CSRF protection.
+- Смена/сброс пароля отзывают все сессии; блокировка проверяется на запросах.
+- Один личный кабинет врача, один активный membership, роль doctor.
+- Browser не хранит access/refresh tokens; Redis не нужен.
+- Стабильный user.id отделён от локальных credentials.
 
-### Provisional
+### Deferred
 
-Не приняты:
-
-- BFF/session owner — Nest или SvelteKit;
-- login/callback/logout flow;
-- хранение, шифрование и rotation Keycloak refresh token;
-- session schema, revocation и PostgreSQL session store;
-- SSR forwarding и server-to-server authentication;
-- cookie domain/path/SameSite policy и CSRF mechanism;
-- active organization context.
-
-Старая иллюстративная таблица `sessions(id, user_id, expires_at, ...)` недостаточна и не является утверждённой schema.
+Keycloak/OIDC, самостоятельная регистрация, email recovery, MFA, сотрудники
+и переключение организаций. При переходе на Keycloak потребуется отдельный
+план миграции credentials и сессий; ownership ресурсов сохраняется.
 
 ---
 
@@ -305,7 +300,8 @@ Authentication
 
 ### Provisional
 
-Набор ролей и permissions, назначения пациентов и capabilities contract проектируются с первыми use cases.
+В пилоте doctor имеет patients:read и patients:write (ADR-0010).
+Дополнительные роли, назначения пациентов и capabilities contract отложены.
 
 ---
 
@@ -418,13 +414,13 @@ outbox publisher → publish with confirms → mark delivered
 - Staging изолирован и содержит только synthetic data.
 - Stateful medical data не хранится на application VM.
 - PostgreSQL и RabbitMQ не публикуются в интернет.
-- Keycloak browser endpoints доступны через контролируемый HTTPS ingress; internal/admin endpoints не публикуются без необходимости.
+- Keycloak отложен; при внедрении его admin endpoints требуют отдельного ограничения доступа.
 
-Для первого MVP локальная инфраструктура предоставляет PostgreSQL, MinIO и Keycloak при внедрении Identity. RabbitMQ добавляется при начале processing pipeline. Способ запуска приложений определяется при создании repository scaffold.
+Для первого MVP локальная инфраструктура предоставляет PostgreSQL и MinIO; Keycloak отложен. RabbitMQ добавляется при начале processing pipeline. Способ запуска приложений определяется при создании repository scaffold.
 
 ### Provisional
 
-- Reverse proxy и same-origin routing.
+- Same-origin routing принято в ADR-0010; конкретный production reverse proxy выбирается при deployment.
 - Владелец общего local Compose до появления `medved-infra`.
 - Backup/restore для RabbitMQ и Keycloak configuration.
 - VM topology, persistent volumes, RPO/RTO и disaster recovery.
@@ -510,7 +506,7 @@ OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana и Grafana Alerting �
 - PostgreSQL использует SSL, backups и PITR; restore проверяется практически.
 - S3 private; пользовательские upload/view/download только через Nest API с authorization и потоковой передачей.
 - RabbitMQ использует отдельные producer/consumer credentials и vhost permissions.
-- Keycloak admin access ограничен; admin MFA обязателен до production.
+- При внедрении Keycloak его admin access ограничивается, admin MFA обязателен.
 
 Audit log обязателен с первого production release и отделён от application logs. Для него нет application update/delete API, а runtime DB privileges препятствуют изменению обычным приложением. Это append-only control, но не защита от привилегированного DBA.
 
@@ -584,15 +580,15 @@ idempotent consumers, transactional outbox, bounded retries и DLQ.
 | Persistence boundary | Repository provider; no Drizzle in controllers/business services | **Accepted** |
 | Repository DI token | Выбирается с первым repository | **Provisional** |
 | Multi-tenancy | Organization + Membership + tenant ownership | **Accepted** |
-| Active organization | Механизм не выбран | **Provisional** |
+| Active organization | Единственный active membership | **Accepted** |
 | HTTP API | REST + `/api/v1` + OpenAPI | **Accepted** |
 | HTTP validation | class-validator + class-transformer DTO | **Accepted** |
 | OpenAPI generation | `@nestjs/swagger` сканирует контроллеры | **Accepted** |
 | Frontend API | Generated TypeScript client | **Accepted** |
-| Authentication | Self-hosted Keycloak in РФ | **Accepted** |
-| OIDC | Authorization Code + PKCE | **Accepted** |
-| BFF/session owner | Nest или SvelteKit | **Provisional** |
-| Session storage/schema | Не утверждены | **Provisional** |
+| Authentication | Local credentials для закрытого пилота (ADR-0010) | **Accepted** |
+| OIDC | Keycloak / Authorization Code + PKCE | **Deferred** |
+| BFF/session owner | Nest | **Accepted** |
+| Session storage/schema | PostgreSQL, hashed opaque sessions | **Accepted** |
 | Redis | Без измеримой причины | **Deferred** |
 | Authorization | Roles + permissions + resource policies | **Accepted** |
 | File storage | Private S3 | **Accepted** |

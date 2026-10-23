@@ -12,8 +12,6 @@ describe('ConfigurationModule', () => {
 
     expect(config.environment).toBe('staging');
     expect(config.port).toBe(3000);
-    expect(config.databaseUrl).toBe(
-      'postgres://medved:medved@localhost:5432/medved',
-    );
+    expect(config.databaseUrl).toBe('postgres://127.0.0.1:5432/medved_unit_test');
   });
 });

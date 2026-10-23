@@ -30,8 +30,15 @@
 ```bash
 $ npm install
 $ cp .env.example .env
-$ docker-compose up -d      # local PostgreSQL
+$ docker-compose up -d postgres   # local PostgreSQL
 $ npm run db:migrate
+```
+
+E2E tests use a separate, ephemeral instance from the same compose file:
+
+```bash
+$ docker-compose up -d postgres-test
+$ npm run test:e2e
 ```
 
 ## Database
@@ -152,3 +159,8 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Авторизация
+
+Вход, создание врачей, сброс пароля, настройки SSR и deployment описаны в
+[docs/authentication.md](docs/authentication.md).
