@@ -31,8 +31,7 @@ function isTrustedProxyList(value: string): boolean {
     if (family === 0 || rest.length > 0) return false;
     if (prefix === undefined) return true;
     return (
-      /^\d{1,3}$/.test(prefix) &&
-      Number(prefix) <= (family === 4 ? 32 : 128)
+      /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128)
     );
   });
 }

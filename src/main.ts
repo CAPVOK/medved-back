@@ -8,7 +8,7 @@ import { AppConfig, ConfigurationModule } from './config/index.js';
 async function bootstrap() {
   const configuration = await NestFactory.createApplicationContext(
     ConfigurationModule,
-    { logger: false },
+    { logger: false, abortOnError: false },
   );
   const trustedProxy = configuration.get(AppConfig).trustedProxy || false;
   await configuration.close();

@@ -3,8 +3,14 @@ import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../password.js';
 
+const EMAIL_EXAMPLE = 'doctor@medved.local';
+
 export class LoginDto {
-  @ApiProperty({ format: 'email', maxLength: 254 })
+  @ApiProperty({
+    format: 'email',
+    maxLength: 254,
+    example: EMAIL_EXAMPLE,
+  })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )

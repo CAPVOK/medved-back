@@ -12,12 +12,14 @@ async function main(): Promise<void> {
     throw new Error('DATABASE_URL is required to run migrations');
   }
 
-  const sql = postgres(databaseUrl, { max: 1 });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   const db = drizzle(sql);
 
   await migrate(db, { migrationsFolder: './src/database/migrations' });
 
   await sql.end();
+
+  console.log('Миграции применены.');
 }
 
 await main();

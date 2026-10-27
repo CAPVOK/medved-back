@@ -104,7 +104,5 @@ function setupSwagger(app: NestFastifyApplication): void {
     .setVersion('0.0.1')
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-
-  SwaggerModule.setup('api/docs', app, document);
+  SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
 }

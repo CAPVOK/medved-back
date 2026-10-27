@@ -1,166 +1,159 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Medved — backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Организатор медицинских данных для частного врача: пациенты, приёмы, диагнозы, документы, назначения. NestJS + Fastify + PostgreSQL (Drizzle ORM).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Архитектурные решения — [architecture-baseline-v2.md](architecture-baseline-v2.md)
+и [docs/adr/](docs/adr/). Карта всех документов — [docs/README.md](docs/README.md).
 
-## Description
+## Быстрый старт
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+Нужны Node ≥ 22.16 и Docker. По шагам, сверху вниз:
 
 ```bash
-$ npm install
-$ cp .env.example .env
-$ docker-compose up -d postgres   # local PostgreSQL
-$ npm run db:migrate
+npm install
+cp .env.example .env          # затем открыть .env, см. «Переменные окружения»
+docker-compose up -d postgres # локальная БД на 127.0.0.1:5432
+npm run db:migrate            # создать таблицы
+npm run db:seed               # дев-врач + синтетические пациенты
+npm run start:dev             # http://localhost:3000
 ```
 
-E2E tests use a separate, ephemeral instance from the same compose file:
+Для шага `db:seed` в `.env` нужна одна строка — пароль дев-врача, который
+вы придумываете сами:
+
+```
+DEV_SEED_PASSWORD=любая-строка-от-15-символов
+```
+
+## Вход
+
+Изменяющие запросы требуют точного `Origin: APP_ORIGIN` и заголовка
+`X-Medved-Request: 1` — это CSRF-защита из [ADR-0010](docs/adr/0010-local-authentication-for-closed-pilot.md).
+Поэтому **войти из Swagger UI нельзя**: он отдаётся с origin самого бэкенда
+(`http://localhost:3000`), а не фронтенда, и своего заголовка не присылает.
+Браузер не позволяет подменить `Origin` из JavaScript, так что обойти это
+со стороны Swagger невозможно — любой `POST /auth/login` оттуда вернёт 403.
+
+Рабочие варианты:
+
+**Через фронтенд** — обычный путь. Поднимите `medved-front` (`npm run dev`),
+откройте http://localhost:5173 и войдите на странице входа. Cookie сессии
+не привязана к порту, поэтому после этого Swagger на `localhost:3000`
+автоматически присылает её на GET-запросы и ими можно пользоваться.
+Изменяющие запросы из Swagger по-прежнему вернут 403.
+
+**Через curl** — если фронтенд не нужен:
 
 ```bash
-$ docker-compose up -d postgres-test
-$ npm run test:e2e
+curl -i -X POST http://localhost:3000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'Origin: http://localhost:5173' \
+  -H 'X-Medved-Request: 1' \
+  -c cookies.txt \
+  -d '{"email":"doctor@medved.local","password":"<DEV_SEED_PASSWORD>"}'
+
+curl http://localhost:3000/api/v1/patients -b cookies.txt
 ```
 
-## Database
+Для изменяющих запросов те же два заголовка обязательны и дальше.
 
-PostgreSQL via Drizzle ORM. Migrations run as a separate step, not on
-application start.
+Фронтенд живёт в отдельном репозитории (`medved-front`) и обращается к `/api`
+своего origin; его dev-сервер проксирует запросы сюда.
+
+## Скрипты
+
+### Запуск
+
+| Скрипт                | Когда нужен                           |
+| --------------------- | ------------------------------------- |
+| `npm run start:dev`   | Разработка, перезапуск при изменениях |
+| `npm run start`       | Однократный запуск из исходников      |
+| `npm run start:debug` | То же, с подключением отладчика       |
+| `npm run build`       | Компиляция в `dist/`                  |
+| `npm run start:prod`  | Запуск собранного `dist/main`         |
+
+### База данных
+
+| Скрипт                | Что делает                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run db:migrate`  | Применяет непримененные миграции. Отдельный шаг: приложение не применяет их при старте                                                                                                                        |
+| `npm run db:generate` | Генерирует миграцию из изменений `src/database/schema.ts`. Полученный SQL нужно прочитать глазами перед коммитом                                                                                              |
+| `npm run db:seed`     | Приводит local/staging БД в состояние «можно сразу войти»: кабинет, дев-врач с паролем из `.env`, синтетические пациенты. Идемпотентно; существующего врача переселяет в дев-кабинет. В production отказывает |
+| `npm run db:studio`   | Drizzle Studio для просмотра данных                                                                                                                                                                           |
+
+### Доступ врачей
+
+| Скрипт                                           | Что делает                                       |
+| ------------------------------------------------ | ------------------------------------------------ |
+| `npm run build && npm run auth:manage -- create` | Создаёт врача, его кабинет и начальный пароль    |
+| `npm run auth:manage -- reset`                   | Сбрасывает пароль и отзывает сессии              |
+| `npm run auth:manage -- disable`                 | Блокирует пользователя и отзывает сессии         |
+| `npm run auth:manage -- cleanup`                 | Удаляет истёкшие сессии и счётчики попыток входа |
+
+Это production-путь выдачи доступа: пароль вводится скрыто и не печатается.
+Подробности — [docs/authentication.md](docs/authentication.md).
+
+### Проверки
+
+| Скрипт             | Что проверяет                             |
+| ------------------ | ----------------------------------------- |
+| `npm run lint`     | ESLint по всему репозиторию               |
+| `npm test`         | Unit-тесты, без БД                        |
+| `npm run test:e2e` | E2E против реального PostgreSQL, см. ниже |
+| `npm run test:cov` | Unit-тесты с покрытием                    |
+
+E2E использует отдельный эфемерный инстанс из того же compose-файла — прогон
+очищает таблицы целиком, поэтому рабочая БД для него недопустима:
 
 ```bash
-$ npm run db:generate   # generate a migration from schema.ts changes
-$ npm run db:migrate    # apply pending migrations
-$ npm run db:seed       # fill local/staging with synthetic patients (SQL, src/database/seeds/)
-$ npm run db:studio     # browse data with Drizzle Studio
+docker-compose up -d postgres-test
+npm run test:e2e
 ```
 
-## API documentation
+Миграции к тестовой БД применяются автоматически перед первым тестом.
 
-HTTP DTOs are `class-validator` + `class-transformer` classes. `@nestjs/swagger`
-scans controllers at startup and serves both the OpenAPI document and an
-interactive UI — no manually maintained `paths` file. Available at
-`/api/docs` (UI) and `/api/docs-json` (raw document) once the app is running.
+## Переменные окружения
 
-## Configuration
+Проверяются при старте приложения; невалидное значение — отказ, а не
+предупреждение. В коде читать только через `AppConfig`, не через `process.env`.
 
-Configuration is validated when the application starts. Local files are read in
-this order, with the first defined value winning:
+| Переменная             | Обязательна   | Назначение                                                                                                                                                        |
+| ---------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`         | да            | Строка подключения к PostgreSQL                                                                                                                                   |
+| `NODE_ENV`             | нет           | `development` (по умолчанию), `staging`, `production`                                                                                                             |
+| `PORT`                 | нет           | Порт HTTP, по умолчанию 3000                                                                                                                                      |
+| `LOG_LEVEL`            | нет           | Уровень pino, по умолчанию `info`                                                                                                                                 |
+| `APP_ORIGIN`           | нет           | Origin фронтенда, по умолчанию `http://localhost:5173`. От него зависят CSRF-проверка и флаги cookie; в production обязателен HTTPS                               |
+| `SESSION_HOURS`        | нет           | Абсолютный срок сессии, по умолчанию 12                                                                                                                           |
+| `SESSION_IDLE_MINUTES` | нет           | Срок простоя, по умолчанию 30                                                                                                                                     |
+| `TRUSTED_PROXY`        | нет           | IP/CIDR доверенного ingress через запятую либо `loopback`/`linklocal`/`uniquelocal`. Нужен только за reverse proxy, иначе лимит по IP считает всех клиентов одним |
+| `DEV_SEED_PASSWORD`    | для `db:seed` | Пароль дев-врача, 15–128 символов. Читает только `db:seed`                                                                                                        |
+| `DEV_SEED_EMAIL`       | нет           | Email дев-врача, по умолчанию `doctor@medved.local`. Читает только `db:seed`                                                                                      |
 
-```text
-.env.<NODE_ENV>.local
-.env.<NODE_ENV>
-.env.local
-.env
-```
+Файлы читаются в порядке `.env.<NODE_ENV>.local`, `.env.<NODE_ENV>`,
+`.env.local`, `.env` — побеждает первое найденное значение. Переменные
+окружения перекрывают файлы. При `NODE_ENV=production` файлы не читаются.
 
-Runtime environment variables override file values. Supported `NODE_ENV` values
-are `development`, `staging`, and `production`; it defaults to `development` and
-must be provided by the runtime. When it is `production`, the application does
-not read `.env` files. Access validated values through `AppConfig`; do not read
-`process.env` throughout application code.
+`DEV_SEED_*` не входят в схему конфигурации приложения: их читает напрямую
+только сид-скрипт, и приложение о них не знает. В репозиторий они не попадают —
+`.env` в `.gitignore`.
 
-## Compile and run the project
+## API и документация
 
-```bash
-# development
-$ npm run start
+HTTP DTO — классы `class-validator`/`class-transformer`; `@nestjs/swagger`
+сканирует контроллеры на старте, поэтому отдельного файла с `paths` нет.
 
-# watch mode
-$ npm run start:dev
+- `/api/docs` — интерактивный Swagger UI
+- `/api/docs-json` — сам документ OpenAPI, из него фронтенд генерирует клиент
 
-# production mode
-$ npm run start:prod
-```
+В production Swagger выключен.
 
-## Run tests
+## Куда смотреть дальше
 
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
-
-## Авторизация
-
-Вход, создание врачей, сброс пароля, настройки SSR и deployment описаны в
-[docs/authentication.md](docs/authentication.md).
+| Тема                                     | Документ                                                   |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| Вход, сессии, выдача доступа, deployment | [docs/authentication.md](docs/authentication.md)           |
+| Архитектурные решения и их статусы       | [architecture-baseline-v2.md](architecture-baseline-v2.md) |
+| Схема БД                                 | [docs/database-schema.md](docs/database-schema.md)         |
+| Причины решений                          | [docs/adr/](docs/adr/)                                     |
+| Правила работы с кодом для агентов       | [AGENTS.md](AGENTS.md)                                     |
